@@ -1,0 +1,78 @@
+/**
+ * useWallet hooks
+ *
+ * Wallet balance query and fund-initiation mutation.
+ */
+
+'use client';
+
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { apiClient } from '@/lib/api-client';
+import { useAuthStore } from '@/lib/stores/auth.store';
+import type {
+  WalletBalance,
+  FundWalletInitiateDto,
+  FundWalletInitiateResponse,
+} from '@vtu/shared-types';
+
+// ── Query keys ────────────────────────────────────────────────────────────────
+
+export const walletKeys = {
+  all: ['wallet'] as const,
+  balance: () => [...walletKeys.all, 'balance'] as const,
+};
+
+// ── useWallet ─────────────────────────────────────────────────────────────────
+
+/**
+ * Fetch the authenticated user's wallet balance.
+ * Only fires when the user is authenticated.
+ */
+export function useWallet() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  return useQuery<WalletBalance, Error>({
+    queryKey: walletKeys.balance(),
+    queryFn: async () => {
+      const res = await apiClient.get<WalletBalance>('/wallet');
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to load wallet');
+      }
+      return res.data;
+    },
+    enabled: isAuthenticated,
+    staleTime: 30_000,      // treat as fresh for 30 s
+    refetchOnWindowFocus: true,
+  });
+}
+
+// ── useFundWallet ─────────────────────────────────────────────────────────────
+
+/**
+ * Initiate a wallet top-up.
+ * Returns a Paystack / Flutterwave payment URL that the caller should redirect to.
+ *
+ * Requires an idempotencyKey to be provided — the caller generates a UUID v4
+ * and passes it so duplicate POSTs are safe.
+ */
+export function useFundWallet() {
+  const queryClient = useQueryClient();
+
+  return useMutation<FundWalletInitiateResponse, Error, FundWalletInitiateDto & { idempotencyKey: string }>({
+    mutationFn: async ({ idempotencyKey, ...dto }) => {
+      const res = await apiClient.post<FundWalletInitiateResponse>(
+        '/wallet/fund/initiate',
+        dto,
+        { idempotencyKey }
+      );
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to initiate funding');
+      }
+      return res.data;
+    },
+    onSuccess() {
+      // Invalidate so balance refreshes once the user returns from the payment page
+      void queryClient.invalidateQueries({ queryKey: walletKeys.balance() });
+    },
+  });
+}

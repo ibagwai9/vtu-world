@@ -1,0 +1,74 @@
+/**
+ * useTransactions hooks
+ *
+ * Paginated transaction list + single transaction detail.
+ */
+
+'use client';
+
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { apiClient } from '@/lib/api-client';
+import { useAuthStore } from '@/lib/stores/auth.store';
+import type { TransactionSummary, TransactionDetail, ServiceType } from '@vtu/shared-types';
+
+// ── Query keys ────────────────────────────────────────────────────────────────
+
+export const txKeys = {
+  all: ['transactions'] as const,
+  list: (filter?: { serviceType?: ServiceType }) =>
+    [...txKeys.all, 'list', filter] as const,
+  detail: (id: string) => [...txKeys.all, 'detail', id] as const,
+};
+
+// ── useTransactions ───────────────────────────────────────────────────────────
+
+export function useTransactions(filter?: { serviceType?: ServiceType }) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  return useInfiniteQuery<
+    { items: TransactionSummary[]; nextCursor?: string; hasMore: boolean },
+    Error
+  >({
+    queryKey: txKeys.list(filter),
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams();
+      if (pageParam) params.set('cursor', pageParam as string);
+      if (filter?.serviceType) params.set('serviceType', filter.serviceType);
+      params.set('limit', '20');
+
+      const res = await apiClient.get<TransactionSummary[]>(
+        `/transactions?${params.toString()}`
+      );
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to load transactions');
+      }
+      return {
+        items: res.data,
+        nextCursor: res.meta?.nextCursor,
+        hasMore: res.meta?.hasMore ?? false,
+      };
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.hasMore ? lastPage.nextCursor : undefined,
+    enabled: isAuthenticated,
+    staleTime: 30_000,
+  });
+}
+
+// ── useTransaction ────────────────────────────────────────────────────────────
+
+export function useTransaction(id: string) {
+  return useQuery<TransactionDetail, Error>({
+    queryKey: txKeys.detail(id),
+    queryFn: async () => {
+      const res = await apiClient.get<TransactionDetail>(`/transactions/${id}`);
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Transaction not found');
+      }
+      return res.data;
+    },
+    enabled: !!id,
+    staleTime: 60_000,
+  });
+}

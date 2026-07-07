@@ -1,0 +1,106 @@
+version: '3.9'
+
+# ============================================================
+# VTU Platform — Docker Compose (Development)
+# All services run locally, hot-reload enabled.
+# ============================================================
+
+services:
+  # ── PostgreSQL ────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: vtu_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vtu_user
+      POSTGRES_PASSWORD: changeme
+      POSTGRES_DB: vtu_platform
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U vtu_user -d vtu_platform']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis ─────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: vtu_redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── NestJS API ────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.api
+      target: builder   # use builder stage for dev (includes devDeps)
+    container_name: vtu_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://vtu_user:changeme@postgres:5432/vtu_platform
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: development
+    ports:
+      - '4000:4000'
+    volumes:
+      - ./apps/api/src:/app/apps/api/src  # hot-reload
+      - ./packages:/app/packages
+    command: pnpm --filter @vtu/api dev
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://localhost:4000/api/v1/health || exit 1']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # ── Next.js Web ───────────────────────────────────────────
+  web:
+    build:
+      context: .
+      dockerfile: infra/docker/Dockerfile.web
+      target: builder   # use builder stage for dev
+    container_name: vtu_web
+    restart: unless-stopped
+    depends_on:
+      - api
+    env_file:
+      - .env
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+      NODE_ENV: development
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./apps/web/app:/app/apps/web/app        # hot-reload
+      - ./apps/web/components:/app/apps/web/components
+      - ./apps/web/lib:/app/apps/web/lib
+      - ./packages:/app/packages
+    command: pnpm --filter @vtu/web dev
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: vtu_network

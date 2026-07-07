@@ -1,0 +1,227 @@
+import {
+  Injectable,
+  ConflictException,
+  UnauthorizedException,
+  BadRequestException,
+  ForbiddenException,
+  Logger,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { OtpService } from './otp.service';
+import { TokenService, IssuedTokens } from './token.service';
+import { JwtService } from '@nestjs/jwt';
+import * as argon2 from 'argon2';
+import { randomUUID } from 'crypto';
+import type { RegisterDto } from './dto/register.dto';
+import type { LoginDto, RefreshTokenDto } from './dto/login.dto';
+import type { SetPinDto, ChangePinDto, VerifyPinDto } from './dto/pin.dto';
+import type { UserProfile } from '@vtu/shared-types';
+
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCKOUT_MINUTES = 15;
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly otp: OtpService,
+    private readonly tokens: TokenService,
+    private readonly jwt: JwtService,
+  ) {}
+
+  async register(dto: RegisterDto): Promise<{ message: string }> {
+    // Check phone uniqueness
+    const exists = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
+    if (exists) {
+      throw new ConflictException('An account with this phone number already exists');
+    }
+
+    const passwordHash = await argon2.hash(dto.password);
+
+    // Create user + wallet in ONE transaction (DBA rule)
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: { phone: dto.phone, passwordHash },
+      });
+
+      await tx.wallet.create({
+        data: { userId: user.id, balanceKobo: BigInt(0) },
+      });
+
+      // Handle referral code
+      if (dto.referralCode) {
+        const referrer = await tx.user.findFirst({
+          where: { phone: dto.referralCode }, // referral code = referrer's phone simplified
+        });
+        if (referrer) {
+          await tx.referral.create({
+            data: {
+              referrerId: referrer.id,
+              referredId: user.id,
+              code: dto.referralCode,
+              status: 'pending',
+            },
+          });
+        }
+      }
+    });
+
+    // Send OTP for phone verification
+    await this.otp.generateAndSend(dto.phone, 'register');
+
+    return { message: 'Account created. Please verify your phone number.' };
+  }
+
+  async login(
+    dto: LoginDto,
+    ipAddress?: string,
+  ): Promise<IssuedTokens & { user: UserProfile }> {
+    const user = await this.prisma.user.findUnique({
+      where: { phone: dto.phone },
+    });
+
+    if (!user) {
+      // Constant-time response to prevent user enumeration
+      await argon2.hash('dummy_password');
+      throw new UnauthorizedException('Invalid phone number or password');
+    }
+
+    if (user.isSuspended) {
+      throw new ForbiddenException('Your account has been suspended. Please contact support.');
+    }
+
+    const passwordValid = await argon2.verify(user.passwordHash, dto.password);
+    if (!passwordValid) {
+      throw new UnauthorizedException('Invalid phone number or password');
+    }
+
+    // Update last login
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+
+    const issued = await this.tokens.issueTokens(
+      { id: user.id, phone: user.phone },
+      dto.deviceId,
+      dto.deviceName,
+      ipAddress,
+    );
+
+    return {
+      ...issued,
+      user: this.toUserProfile(user),
+    };
+  }
+
+  async refreshTokens(dto: RefreshTokenDto): Promise<IssuedTokens> {
+    const result = await this.tokens.rotateRefreshToken(dto.refreshToken, dto.deviceId);
+    const { userId: _userId, ...tokens } = result;
+    return tokens;
+  }
+
+  async logout(userId: string, deviceId: string): Promise<void> {
+    await this.tokens.revokeDevice(userId, deviceId);
+  }
+
+  async setPin(userId: string, dto: SetPinDto): Promise<void> {
+    const pinHash = await argon2.hash(dto.pin);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { pinHash },
+    });
+  }
+
+  async changePin(userId: string, dto: ChangePinDto): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { pinHash: true },
+    });
+
+    if (!user?.pinHash) {
+      throw new BadRequestException('No PIN set. Use POST /auth/pin to set one first.');
+    }
+
+    const currentPinValid = await argon2.verify(user.pinHash, dto.currentPin);
+    if (!currentPinValid) {
+      throw new UnauthorizedException('Current PIN is incorrect');
+    }
+
+    const newPinHash = await argon2.hash(dto.newPin);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { pinHash: newPinHash },
+    });
+  }
+
+  async verifyPin(userId: string, dto: VerifyPinDto, ipAddress?: string): Promise<{ actionToken: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { pinHash: true },
+    });
+
+    if (!user?.pinHash) {
+      throw new BadRequestException('No PIN set. Please set your PIN first.');
+    }
+
+    // Check lockout: count recent failures (last 24h)
+    const recentFailures = await this.prisma.pinAttempt.count({
+      where: {
+        userId,
+        success: false,
+        createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+    });
+
+    if (recentFailures >= PIN_MAX_ATTEMPTS) {
+      const latestFailure = await this.prisma.pinAttempt.findFirst({
+        where: { userId, success: false },
+        orderBy: { createdAt: 'desc' },
+      });
+      const lockoutEnd = latestFailure
+        ? new Date(latestFailure.createdAt.getTime() + PIN_LOCKOUT_MINUTES * 60 * 1000)
+        : new Date();
+
+      if (new Date() < lockoutEnd) {
+        throw new ForbiddenException(
+          `PIN locked due to too many failed attempts. Try again after ${lockoutEnd.toISOString()}`,
+        );
+      }
+    }
+
+    const pinValid = await argon2.verify(user.pinHash, dto.pin);
+
+    // Record attempt (never log the pin itself)
+    await this.prisma.pinAttempt.create({
+      data: { userId, success: pinValid, ipAddress },
+    });
+
+    if (!pinValid) {
+      const remaining = PIN_MAX_ATTEMPTS - recentFailures - 1;
+      throw new UnauthorizedException(
+        `Incorrect PIN. ${remaining > 0 ? `${remaining} attempts remaining.` : 'Account locked.'}`,
+      );
+    }
+
+    // Issue short-lived single-use action token (5 minutes)
+    const actionToken = this.jwt.sign(
+      { sub: userId, purpose: 'action', jti: randomUUID() },
+      { expiresIn: '5m' },
+    );
+
+    return { actionToken };
+  }
+
+  private toUserProfile(user: { id: string; phone: string; email: string | null; kycTier: string; isActive: boolean; createdAt: Date }): UserProfile {
+    return {
+      id: user.id,
+      phone: user.phone,
+      email: user.email,
+      kycTier: user.kycTier as UserProfile['kycTier'],
+      isActive: user.isActive,
+      createdAt: user.createdAt.toISOString(),
+    };
+  }
+}

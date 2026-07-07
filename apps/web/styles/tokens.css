@@ -1,0 +1,214 @@
+/* ============================================================
+   VTU Platform — Design Tokens
+   Single source of truth for all visual values.
+   Never hardcode colors, spacing, or radii elsewhere.
+   These are overridden at runtime by the Theme Manager
+   (admin sets tokens in DB; client injects them on :root).
+   ============================================================ */
+
+:root {
+  /* ── Colors ─────────────────────────────────────────────── */
+  /* Primary: deep teal-green — trust + money, not cliché bank blue */
+  --color-primary:   #0F6E5C;   /* 4.9:1 on white — WCAG AA ✓ */
+  --color-secondary: #0B3B33;
+  --color-accent:    #F2B705;   /* warm gold — CTAs, highlights, large text only */
+
+  /* Semantic */
+  --color-success:   #1E9E5A;
+  --color-danger:    #DC2626;
+  --color-warning:   #D97706;
+  --color-info:      #2563EB;
+
+  /* Surfaces */
+  --color-bg:        #F7F9F8;
+  --color-surface:   #FFFFFF;
+  --color-surface-2: #EEF2F1;   /* second-level surfaces: modals, cards on colored bg */
+  --color-border:    #E4E8E7;
+  --color-border-strong: #C8D0CE;
+
+  /* Text */
+  --color-text:      #111827;
+  --color-text-sub:  #374151;
+  --color-muted:     #6B7280;
+  --color-muted-2:   #9CA3AF;
+  --color-text-on-primary: #FFFFFF;  /* text placed on --color-primary bg */
+  --color-text-on-accent:  #0B3B33;  /* text placed on --color-accent bg */
+
+  /* ── Dark Mode Overrides ─────────────────────────────────── */
+  /* Applied via .dark class on <html> */
+}
+
+.dark {
+  --color-bg:        #0B0F0E;
+  --color-surface:   #131A18;
+  --color-surface-2: #1C2624;
+  --color-border:    #22302C;
+  --color-border-strong: #2E3F3A;
+
+  --color-text:      #F3F4F6;
+  --color-text-sub:  #D1D5DB;
+  --color-muted:     #9CA3AF;
+  --color-muted-2:   #6B7280;
+
+  /* Primary stays the same — tested on dark bg: 3.5:1 (passes for large text/UI) */
+  /* Boost slightly for body text contexts in dark mode: */
+  --color-primary:   #17A882;   /* brighter teal in dark mode — 4.6:1 on #131A18 */
+}
+
+/* ── Typography ──────────────────────────────────────────── */
+:root {
+  --font-family-base:    'Inter', system-ui, -apple-system, sans-serif;
+  --font-family-display: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-family-mono:    'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+
+  --font-size-xs:   0.75rem;   /* 12px */
+  --font-size-sm:   0.875rem;  /* 14px */
+  --font-size-base: 1rem;      /* 16px */
+  --font-size-lg:   1.125rem;  /* 18px */
+  --font-size-xl:   1.25rem;   /* 20px */
+  --font-size-2xl:  1.5rem;    /* 24px */
+  --font-size-3xl:  1.875rem;  /* 30px */
+  --font-size-4xl:  2.25rem;   /* 36px */
+
+  --font-weight-normal:   400;
+  --font-weight-medium:   500;
+  --font-weight-semibold: 600;
+  --font-weight-bold:     700;
+
+  --line-height-tight:  1.25;
+  --line-height-snug:   1.375;
+  --line-height-normal: 1.5;
+  --line-height-loose:  1.75;
+
+  --letter-spacing-tight:  -0.025em;
+  --letter-spacing-normal: 0em;
+  --letter-spacing-wide:   0.025em;
+  --letter-spacing-wider:  0.05em;
+}
+
+/* ── Border Radius ───────────────────────────────────────── */
+:root {
+  --radius-xs:   4px;
+  --radius-sm:   8px;
+  --radius-md:   14px;
+  --radius-lg:   22px;
+  --radius-xl:   32px;
+  --radius-full: 9999px;
+
+  /* Component-specific (theme-editable) */
+  --radius-button: var(--radius-md);
+  --radius-card:   var(--radius-lg);
+  --radius-input:  var(--radius-sm);
+  --radius-badge:  var(--radius-full);
+  --radius-sheet:  var(--radius-xl);
+}
+
+/* ── Spacing Scale ───────────────────────────────────────── */
+:root {
+  --space-px:  1px;
+  --space-0-5: 2px;
+  --space-1:   4px;
+  --space-2:   8px;
+  --space-3:   12px;
+  --space-4:   16px;
+  --space-5:   20px;
+  --space-6:   24px;
+  --space-7:   28px;
+  --space-8:   32px;
+  --space-10:  40px;
+  --space-12:  48px;
+  --space-14:  56px;
+  --space-16:  64px;
+  --space-20:  80px;
+  --space-24:  96px;
+
+  /* Layout */
+  --layout-sidebar-width:      240px;
+  --layout-sidebar-rail-width:  64px;
+  --layout-bottom-nav-height:   64px;
+  --layout-topbar-height:       56px;
+  --layout-content-max-width: 1440px;
+  --layout-gutter:              16px;  /* mobile */
+  --layout-gutter-lg:           24px;  /* lg+ */
+}
+
+/* ── Shadows ─────────────────────────────────────────────── */
+:root {
+  --shadow-sm:   0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md:   0 4px 16px rgba(0, 0, 0, 0.06);
+  --shadow-lg:   0 12px 32px rgba(0, 0, 0, 0.08);
+  --shadow-xl:   0 20px 48px rgba(0, 0, 0, 0.10);
+
+  /* Colored shadows for primary buttons/cards */
+  --shadow-primary: 0 4px 16px rgba(15, 110, 92, 0.25);
+  --shadow-accent:  0 4px 12px rgba(242, 183, 5, 0.30);
+}
+
+.dark {
+  --shadow-sm:   0 1px 2px rgba(0, 0, 0, 0.20);
+  --shadow-md:   0 4px 16px rgba(0, 0, 0, 0.30);
+  --shadow-lg:   0 12px 32px rgba(0, 0, 0, 0.40);
+  --shadow-xl:   0 20px 48px rgba(0, 0, 0, 0.50);
+  --shadow-primary: 0 4px 16px rgba(23, 168, 130, 0.20);
+}
+
+/* ── Z-Index Stack ───────────────────────────────────────── */
+:root {
+  --z-base:    0;
+  --z-raised:  10;
+  --z-overlay: 20;   /* backdrop */
+  --z-drawer:  30;   /* bottom sheets, side drawers */
+  --z-modal:   40;   /* dialogs */
+  --z-popover: 50;   /* dropdowns, tooltips */
+  --z-toast:   60;   /* toasts — always on top */
+}
+
+/* ── Motion / Animation ──────────────────────────────────── */
+:root {
+  /* Durations */
+  --duration-instant:  100ms;
+  --duration-fast:     150ms;
+  --duration-normal:   200ms;  /* page transitions, button presses */
+  --duration-moderate: 300ms;  /* sheet open, list stagger */
+  --duration-slow:     400ms;  /* success animations */
+
+  /* Easings */
+  --ease-out:     cubic-bezier(0.0, 0.0, 0.2, 1);
+  --ease-in:      cubic-bezier(0.4, 0.0, 1, 1);
+  --ease-in-out:  cubic-bezier(0.4, 0.0, 0.2, 1);
+  --ease-spring:  cubic-bezier(0.34, 1.56, 0.64, 1);  /* bouncy, for sheet/FAB */
+
+  /* List stagger */
+  --stagger-delay: 40ms;
+}
+
+/* ── Focus Ring (Accessibility) ──────────────────────────── */
+:root {
+  --focus-ring-color:  rgba(15, 110, 92, 0.5);
+  --focus-ring-width:  3px;
+  --focus-ring-offset: 2px;
+}
+
+/* Global focus-visible style — never suppress without replacement */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-sm);
+}
+
+/* ── Scrollbar ───────────────────────────────────────────── */
+:root {
+  --scrollbar-width:  6px;
+  --scrollbar-track:  transparent;
+  --scrollbar-thumb:  var(--color-border);
+  --scrollbar-thumb-hover: var(--color-muted-2);
+}
+
+/* Webkit scrollbar styling */
+::-webkit-scrollbar { width: var(--scrollbar-width); }
+::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--radius-full);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }

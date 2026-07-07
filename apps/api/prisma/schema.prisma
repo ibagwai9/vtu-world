@@ -1,0 +1,467 @@
+// ============================================================
+// VTU Platform — Prisma Schema
+// DBA Agent rules apply — see agents/dba-specialist.md
+//
+// Key rules:
+//  1. All money fields are BigInt (integer kobo — never floats)
+//  2. wallet.balanceKobo NEVER written directly — always via ledger insert
+//  3. All financial tables have idempotencyKey (unique)
+//  4. State changes go to *_events tables (append-only), not status updates
+//  5. No cascade deletes on financial records (RESTRICT)
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Enums ────────────────────────────────────────────────────────────────────
+
+enum KycTier {
+  TIER0   // phone only
+  TIER1   // phone + BVN
+  TIER2   // full KYC
+}
+
+enum ServiceType {
+  AIRTIME
+  DATA
+  CABLE
+  ELECTRICITY
+  EDUCATION
+}
+
+enum TransactionStatus {
+  INITIATED
+  WALLET_DEBITED
+  PROVIDER_PENDING
+  PROVIDER_SUCCESS
+  COMPLETED
+  PROVIDER_FAILED
+  REFUNDED
+  TIMEOUT
+  RECONCILING
+}
+
+enum LedgerDirection {
+  CREDIT
+  DEBIT
+}
+
+enum AuthType {
+  BEARER
+  TOKEN
+  HEADER
+  QUERY
+}
+
+// ── Users ────────────────────────────────────────────────────────────────────
+
+model User {
+  id             String    @id @default(uuid())
+  phone          String    @unique
+  email          String?   @unique
+  passwordHash   String
+  pinHash        String?
+  kycTier        KycTier   @default(TIER0)
+  isActive       Boolean   @default(true)
+  isSuspended    Boolean   @default(false)
+  suspendedAt    DateTime?
+  suspendReason  String?
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime? // soft-delete
+
+  // Device fingerprint for referral fraud detection
+  registrationDevice String?
+  registrationIp     String?
+
+  roleAssignments    UserRole[]
+  wallet             Wallet?
+  transactions       Transaction[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  referralsMade      Referral[]     @relation("Referrer")
+  referralsReceived  Referral[]     @relation("Referred")
+  sessions           RefreshToken[]
+  pinAttempts        PinAttempt[]
+
+  @@index([phone])
+  @@index([email])
+  @@index([createdAt])
+  @@map("users")
+}
+
+// ── RBAC ─────────────────────────────────────────────────────────────────────
+
+model Role {
+  id          String       @id @default(uuid())
+  name        String       @unique // 'super_admin', 'support', 'finance', 'content_editor'
+  description String?
+  createdAt   DateTime     @default(now())
+
+  permissions  RolePermission[]
+  userRoles    UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  key         String   @unique // e.g. 'providers.write', 'users.suspend', 'themes.activate'
+  description String?
+  createdAt   DateTime @default(now())
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  userId    String
+  roleId    String
+  grantedAt DateTime @default(now())
+  grantedBy String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+// ── Auth ─────────────────────────────────────────────────────────────────────
+
+model RefreshToken {
+  id          String    @id @default(uuid())
+  userId      String
+  tokenHash   String    @unique // hashed — never store raw
+  deviceId    String
+  deviceName  String?
+  ipAddress   String?
+  userAgent   String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedBy  String?   // ID of the new token (for reuse detection)
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+model PinAttempt {
+  id          String   @id @default(uuid())
+  userId      String
+  success     Boolean
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("pin_attempts")
+}
+
+model OtpCode {
+  id          String    @id @default(uuid())
+  phone       String
+  code        String    // stored hashed in production
+  purpose     String    // 'register', 'login', 'reset_password'
+  attempts    Int       @default(0)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([phone, purpose])
+  @@map("otp_codes")
+}
+
+// ── Wallet & Ledger ───────────────────────────────────────────────────────────
+
+model Wallet {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  balanceKobo  BigInt   @default(0) // AGGREGATE — see DBA agent rules
+  currency     String   @default("NGN")
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  ledgerEntries LedgerEntry[]
+
+  @@index([userId])
+  @@map("wallets")
+}
+
+model LedgerEntry {
+  id                      String          @id @default(uuid())
+  walletId                String
+  amountKobo              BigInt          // always positive
+  direction               LedgerDirection // CREDIT or DEBIT
+  reason                  String          // 'purchase', 'refund', 'wallet_fund', 'referral_reward'
+  referenceTransactionId  String?         // FK to transactions.id (nullable for funding)
+  idempotencyKey          String          @unique // MUST be unique — prevents double-credit
+  balanceAfterKobo        BigInt          // snapshot for audit clarity
+  metadata                Json?
+  createdAt               DateTime        @default(now())
+
+  wallet      Wallet       @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  transaction Transaction? @relation(fields: [referenceTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([walletId, createdAt])
+  @@index([idempotencyKey])
+  @@map("ledger_entries")
+}
+
+// ── Providers ─────────────────────────────────────────────────────────────────
+
+model Provider {
+  id              String   @id @default(uuid())
+  name            String   @unique // 'VTpass', 'Baxi'
+  adapterKey      String   // maps to a registered ProviderAdapter: 'vtpass', 'baxi'
+  baseUrl         String
+  authType        AuthType @default(BEARER)
+  authHeaderName  String?  // e.g. 'Authorization', 'x-api-key'
+  // api_key is encrypted at rest using AES-256-GCM — never store plaintext
+  encryptedApiKey String?
+  isActive        Boolean  @default(true)
+  sandboxMode     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  serviceConfigs ServiceProviderConfig[]
+  transactions   Transaction[]
+  actions        ProviderAction[]
+
+  @@map("providers")
+}
+
+model ProviderAction {
+  id                    String   @id @default(uuid())
+  providerId            String
+  actionType            String   // 'purchase', 'validate', 'get_plans', 'check_balance'
+  method                String   // 'GET', 'POST'
+  pathTemplate          String   // e.g. '/pay', '/merchant-verify'
+  requestBodyTemplate   Json?    // JSONB template with placeholders
+  responseSuccessPath   String?  // dot-path into response: e.g. 'code'
+  responseSuccessValue  String?  // expected value: e.g. '000'
+  responseReferencePath String?  // where to find the provider transaction ref
+  responseMessagePath   String?  // where to find the human message
+  createdAt             DateTime @default(now())
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, actionType])
+  @@map("provider_actions")
+}
+
+model ServiceProviderConfig {
+  id               String      @id @default(uuid())
+  serviceType      ServiceType
+  network          String?     // nullable: 'mtn', 'dstv', null for all-networks
+  activeProviderId String?
+  isActive         Boolean     @default(true)
+  updatedAt        DateTime    @updatedAt
+  createdAt        DateTime    @default(now())
+
+  activeProvider Provider? @relation(fields: [activeProviderId], references: [id], onDelete: SetNull)
+
+  @@unique([serviceType, network])
+  @@index([serviceType])
+  @@map("service_provider_configs")
+}
+
+// ── Products ──────────────────────────────────────────────────────────────────
+
+model Product {
+  id           String      @id @default(uuid())
+  providerId   String
+  serviceType  ServiceType
+  network      String?     // 'mtn', 'glo', 'dstv', etc.
+  name         String
+  externalCode String      // provider's own plan code
+  priceKobo    BigInt
+  validity     String?     // '1 day', '30 days', etc.
+  isActive     Boolean     @default(true)
+  metadata     Json?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  transactions Transaction[]
+
+  @@index([serviceType, network, isActive])
+  @@map("products")
+}
+
+// ── Transactions ──────────────────────────────────────────────────────────────
+
+model Transaction {
+  id               String            @id @default(uuid())
+  userId           String
+  productId        String?
+  providerId       String?
+  serviceType      ServiceType
+  amountKobo       BigInt
+  status           TransactionStatus @default(INITIATED)
+  recipient        String            // phone, meter no, smartcard no, etc.
+  network          String?
+  providerReference String?          // provider's own transaction ID
+  idempotencyKey   String            @unique
+  metadata         Json?             // extra context (e.g., plan details, token)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  product      Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  provider     Provider?     @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  events       TransactionEvent[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@index([idempotencyKey])
+  @@index([providerReference])
+  @@map("transactions")
+}
+
+model TransactionEvent {
+  id            String            @id @default(uuid())
+  transactionId String
+  fromStatus    TransactionStatus?
+  toStatus      TransactionStatus
+  triggeredBy   String            // 'system', 'webhook', 'manual', 'refund_job'
+  metadata      Json?
+  createdAt     DateTime          @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@index([transactionId, createdAt])
+  @@map("transaction_events")
+}
+
+// ── Themes ────────────────────────────────────────────────────────────────────
+
+model Theme {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  isActive    Boolean  @default(false)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  versions ThemeVersion[]
+
+  @@map("themes")
+}
+
+model ThemeVersion {
+  id          String   @id @default(uuid())
+  themeId     String
+  tokens      Json     // full CSS variable map: { "--color-primary": "#0F6E5C", ... }
+  isDraft     Boolean  @default(true)
+  activatedAt DateTime?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  theme Theme @relation(fields: [themeId], references: [id], onDelete: Cascade)
+
+  @@index([themeId, createdAt])
+  @@map("theme_versions")
+}
+
+// ── Notifications ─────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  title     String
+  body      String
+  type      String    @default("info") // 'info', 'success', 'warning', 'error'
+  read      Boolean   @default(false)
+  readAt    DateTime?
+  metadata  Json?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+  @@map("notifications")
+}
+
+// ── Referrals ─────────────────────────────────────────────────────────────────
+
+model Referral {
+  id              String   @id @default(uuid())
+  referrerId      String
+  referredId      String   @unique // one person can only be referred once
+  code            String   // the referral code used
+  status          String   @default("pending") // 'pending', 'qualified', 'rewarded', 'rejected'
+  rewardKobo      BigInt   @default(0)
+  rewardedAt      DateTime?
+  qualifiedAt     DateTime? // when the referred user made their first purchase
+  // Fraud detection fields
+  referredDevice  String?  // device fingerprint at referral time
+  referredIp      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  referrer User @relation("Referrer", fields: [referrerId], references: [id], onDelete: Restrict)
+  referred User @relation("Referred", fields: [referredId], references: [id], onDelete: Restrict)
+
+  @@index([referrerId])
+  @@index([status])
+  @@map("referrals")
+}
+
+// ── Audit Logs ────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String   // e.g. 'theme.activate', 'user.suspend', 'provider.update'
+  metadata  Json?    // { method, url, before, after, ip }
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  // Immutable: never update or delete audit_logs rows
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}
+
+// ── Daily Wallet Rollup (performance for aged ledger queries) ─────────────────
+
+model DailyWalletSummary {
+  id              String   @id @default(uuid())
+  walletId        String
+  date            DateTime @db.Date
+  totalCreditsKobo BigInt  @default(0)
+  totalDebitsKobo  BigInt  @default(0)
+  closingBalanceKobo BigInt @default(0)
+  createdAt       DateTime @default(now())
+
+  @@unique([walletId, date])
+  @@index([walletId, date])
+  @@map("daily_wallet_summaries")
+}

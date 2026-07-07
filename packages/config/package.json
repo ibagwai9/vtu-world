@@ -1,0 +1,12 @@
+{
+  "name": "@vtu/config",
+  "version": "0.1.0",
+  "private": true,
+  "files": ["eslint", "tsconfig"],
+  "exports": {
+    "./eslint/next": "./eslint/next.js",
+    "./eslint/nest": "./eslint/nest.js",
+    "./tsconfig/web": "./tsconfig/web.json",
+    "./tsconfig/api": "./tsconfig/api.json"
+  }
+}
