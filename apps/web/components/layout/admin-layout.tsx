@@ -5,24 +5,27 @@ import { usePathname } from 'next/navigation';
 import {
   BarChart3,
   Users,
-  Plugs,
+  Plug,
   Palette,
   ShieldCheck,
   ScrollText,
   Settings,
   LayoutDashboard,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TopBar } from './top-bar';
+import { Logo } from '@/components/ui/logo';
 
 const ADMIN_NAV = [
-  { label: 'Overview', href: '/admin/analytics', icon: BarChart3 },
-  { label: 'Users', href: '/admin/users', icon: Users },
-  { label: 'Providers', href: '/admin/providers', icon: Plugs },
-  { label: 'Theme Manager', href: '/admin/theme-manager', icon: Palette },
+  { label: 'Overview',      href: '/admin/analytics',         icon: BarChart3 },
+  { label: 'Users',         href: '/admin/users',             icon: Users },
+  { label: 'Transactions',  href: '/admin/transactions',      icon: ArrowLeftRight },
+  { label: 'Providers',     href: '/admin/providers',         icon: Plug },
+  { label: 'Theme Manager', href: '/admin/theme-manager',     icon: Palette },
   { label: 'Roles & Perms', href: '/admin/roles-permissions', icon: ShieldCheck },
-  { label: 'Audit Logs', href: '/admin/audit-logs', icon: ScrollText },
-  { label: 'System Config', href: '/admin/system-config', icon: Settings },
+  { label: 'Audit Logs',    href: '/admin/audit-logs',        icon: ScrollText },
+  { label: 'System Config', href: '/admin/system-config',     icon: Settings },
 ] as const;
 
 /**
@@ -48,17 +51,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           className="flex items-center gap-2 px-4 border-b border-white/10 shrink-0"
           style={{ height: 'var(--layout-topbar-height)' }}
         >
-          <div
-            className="h-7 w-7 rounded-[var(--radius-xs)] flex items-center justify-center shrink-0"
-            style={{ background: 'var(--color-accent)' }}
-            aria-hidden="true"
-          >
-            <span className="font-display text-xs font-bold text-[var(--color-secondary)]">V</span>
-          </div>
-          <div className="min-w-0">
-            <p className="font-display text-sm font-bold text-white truncate">VTU Admin</p>
-            <p className="text-[10px] text-white/50">Control Panel</p>
-          </div>
+          <Logo size="sm" onDark />
         </div>
 
         {/* Back to app */}

@@ -44,7 +44,7 @@ function getAccessToken(): string | null {
   // Dynamic import keeps this tree-shakeable on the server; the store itself
   // guards against non-browser environments.
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
     const { useAuthStore } = require('./stores/auth.store') as typeof import('./stores/auth.store');
     return useAuthStore.getState().accessToken;
   } catch {
@@ -54,7 +54,7 @@ function getAccessToken(): string | null {
 
 function getSetAccessToken(): ((token: string) => void) | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
     const { useAuthStore } = require('./stores/auth.store') as typeof import('./stores/auth.store');
     return useAuthStore.getState().setAccessToken;
   } catch {
@@ -64,7 +64,7 @@ function getSetAccessToken(): ((token: string) => void) | null {
 
 function getClearAuth(): (() => void) | null {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
     const { useAuthStore } = require('./stores/auth.store') as typeof import('./stores/auth.store');
     return useAuthStore.getState().clearAuth;
   } catch {
@@ -150,12 +150,14 @@ async function request<T>(
 ): Promise<ApiResponse<T>> {
   const url = `${BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 
+  const bodyStr = body !== undefined ? JSON.stringify(body) : null;
+
   const res = await fetch(url, {
     method,
     headers: buildHeaders(options?.headers, options?.idempotencyKey),
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    ...(bodyStr !== null ? { body: bodyStr } : {}),
     credentials: 'include',
-    signal: options?.signal,
+    ...(options?.signal !== undefined ? { signal: options.signal } : {}),
   });
 
   // Handle 204 No Content

@@ -72,7 +72,7 @@ export class AuditLogInterceptor implements NestInterceptor {
                   ip: request.ip,
                   body: request.body,
                   response: responseData,
-                },
+                } as unknown as import('@prisma/client').Prisma.InputJsonValue,
               },
             })
             .catch((err: unknown) => {

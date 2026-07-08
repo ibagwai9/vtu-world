@@ -26,7 +26,6 @@ import { formatNaira } from '@/lib/utils';
 // ── Networks ──────────────────────────────────────────────────────────────────
 
 const NETWORKS = ['MTN', 'Airtel', 'Glo', '9mobile'] as const;
-type Network = (typeof NETWORKS)[number];
 
 // ── Quick amounts (kobo) ─────────────────────────────────────────────────────
 

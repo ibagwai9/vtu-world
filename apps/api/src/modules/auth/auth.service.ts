@@ -31,7 +31,12 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  async register(dto: RegisterDto): Promise<{ message: string }> {
+  async register(
+    dto: RegisterDto,
+    deviceId?: string,
+    deviceName?: string,
+    ipAddress?: string,
+  ): Promise<{ message: string } | (IssuedTokens & { user: UserProfile })> {
     // Check phone uniqueness
     const exists = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
     if (exists) {
@@ -40,11 +45,14 @@ export class AuthService {
 
     const passwordHash = await argon2.hash(dto.password);
 
+    let createdUser: { id: string; phone: string } | null = null;
+
     // Create user + wallet in ONE transaction (DBA rule)
     await this.prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: { phone: dto.phone, passwordHash },
       });
+      createdUser = { id: user.id, phone: user.phone };
 
       await tx.wallet.create({
         data: { userId: user.id, balanceKobo: BigInt(0) },
@@ -68,7 +76,24 @@ export class AuthService {
       }
     });
 
-    // Send OTP for phone verification
+    // In development: skip OTP, issue tokens directly
+    if (process.env.NODE_ENV !== 'production') {
+      const tokens = await this.tokens.issueTokens(
+        createdUser!,
+        deviceId ?? 'dev-device',
+        deviceName ?? 'Dev Client',
+        ipAddress,
+      );
+
+      const user = await this.prisma.user.findUniqueOrThrow({ where: { id: createdUser!.id } });
+
+      return {
+        ...tokens,
+        user: this.toUserProfile(user),
+      };
+    }
+
+    // Production: send OTP for phone verification
     await this.otp.generateAndSend(dto.phone, 'register');
 
     return { message: 'Account created. Please verify your phone number.' };

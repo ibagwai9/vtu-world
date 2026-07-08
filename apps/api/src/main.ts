@@ -2,6 +2,8 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { TransformInterceptor } from './common/interceptors/transform.interceptor';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -25,9 +27,15 @@ async function bootstrap() {
     }),
   );
 
+  // Global response envelope: { data: T, error: null }
+  app.useGlobalInterceptors(new TransformInterceptor());
+
+  // Global error envelope: { data: null, error: { code, message } }
+  app.useGlobalFilters(new HttpExceptionFilter());
+
   // CORS — web client origin
   app.enableCors({
-    origin: process.env.APP_URL ?? 'http://localhost:3000',
+    origin: process.env.APP_URL ?? 'http://localhost:5000',
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
@@ -35,6 +43,8 @@ async function bootstrap() {
       'Authorization',
       'Idempotency-Key',
       'X-Action-Token',
+      'X-Device-Id',
+      'X-Device-Name',
     ],
   });
 

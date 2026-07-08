@@ -20,6 +20,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Logo } from '@/components/ui/logo';
 
 const NAV_SECTIONS = [
   {
@@ -82,27 +83,13 @@ export function Sidebar() {
       >
         {!collapsed && (
           <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
-            <div
-              className="h-8 w-8 shrink-0 rounded-[var(--radius-sm)] flex items-center justify-center"
-              style={{ background: 'var(--color-primary)' }}
-              aria-hidden="true"
-            >
-              <span className="font-display text-sm font-bold text-white">V</span>
-            </div>
-            <span className="font-display font-bold text-[var(--color-text)] truncate">
-              VTU Platform
-            </span>
+            <Logo size="sm" />
           </Link>
         )}
 
         {collapsed && (
-          <Link
-            href="/dashboard"
-            aria-label="VTU Platform home"
-            className="h-8 w-8 rounded-[var(--radius-sm)] flex items-center justify-center"
-            style={{ background: 'var(--color-primary)' }}
-          >
-            <span className="font-display text-sm font-bold text-white">V</span>
+          <Link href="/dashboard" aria-label="VTU Platform home">
+            <Logo size="sm" iconOnly />
           </Link>
         )}
 

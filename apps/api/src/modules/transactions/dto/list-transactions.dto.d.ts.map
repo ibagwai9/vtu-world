@@ -1,0 +1,1 @@
+{"version":3,"file":"list-transactions.dto.d.ts","sourceRoot":"","sources":["list-transactions.dto.ts"],"names":[],"mappings":"AAEA,OAAO,EAAE,WAAW,EAAE,iBAAiB,EAAE,MAAM,gBAAgB,CAAC;AAEhE,qBAAa,mBAAmB;IAI9B,MAAM,CAAC,EAAE,MAAM,CAAC;IAOhB,KAAK,CAAC,EAAE,MAAM,CAAM;IAKpB,WAAW,CAAC,EAAE,WAAW,CAAC;IAK1B,MAAM,CAAC,EAAE,iBAAiB,CAAC;CAC5B"}

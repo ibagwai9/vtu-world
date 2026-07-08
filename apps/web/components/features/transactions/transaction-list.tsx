@@ -9,7 +9,6 @@
 import * as React from 'react';
 
 import { SpinnerOverlay, Spinner } from '@/components/ui/spinner';
-import { Button } from '@/components/ui/button';
 import { TransactionRow } from './transaction-row';
 import { useTransactions } from '@/lib/hooks/use-transactions';
 import { cn } from '@/lib/utils';

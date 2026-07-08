@@ -16,7 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const PIN_LENGTH = 6;
+const PIN_LENGTH = 4;
 
 interface PinModalProps {
   open: boolean;
@@ -24,7 +24,7 @@ interface PinModalProps {
   onConfirm: (pin: string) => void;
   loading?: boolean;
   /** Summary line shown above pin pad e.g. "₦500 to 0801 234 5678" */
-  summary?: string;
+  summary?: string | undefined;
 }
 
 export function PinModal({
@@ -44,6 +44,7 @@ export function PinModal({
       const t = setTimeout(() => inputRefs.current[0]?.focus(), 80);
       return () => clearTimeout(t);
     }
+    return undefined;
   }, [open]);
 
   function handleChange(index: number, value: string) {
@@ -82,7 +83,7 @@ export function PinModal({
           <div
             className="flex gap-3 justify-center"
             role="group"
-            aria-label="6-digit transaction PIN"
+            aria-label="4-digit transaction PIN"
           >
             {digits.map((digit, i) => (
               <input

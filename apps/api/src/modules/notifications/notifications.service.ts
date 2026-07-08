@@ -23,7 +23,7 @@ export class NotificationsService {
         title: input.title,
         body: input.body,
         type: input.type ?? 'info',
-        metadata: input.metadata,
+        metadata: input.metadata as unknown as import('@prisma/client').Prisma.InputJsonValue | undefined,
       },
     });
     // Emit realtime event so WebSocket gateway pushes to user

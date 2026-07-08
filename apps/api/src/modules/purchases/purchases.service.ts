@@ -10,7 +10,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import * as argon2 from 'argon2';
 import type { PurchaseDto, ValidateRecipientDto } from './dto/purchase.dto';
-import type { ProviderRouterService } from '../providers/provider-router.service';
+import { ProviderRouterService } from '../providers/provider-router.service';
 import type { ServiceType } from '../providers/provider.interface';
 
 @Injectable()
@@ -73,6 +73,50 @@ export class PurchasesService {
 
     // 4. Atomic DB transaction: create txn record + debit wallet
     const transaction = await this.prisma.$transaction(async (tx) => {
+      // Resolve product/plan metadata — look up Product to get externalCode
+      // For electricity this gives us the provider's numeric disco ID.
+      let resolvedProductId: string | undefined;
+      let purchaseMetadata: Record<string, unknown> = {};
+
+      if (dto.planId) {
+        const product = await tx.product.findFirst({
+          where: {
+            externalCode: dto.planId,
+            serviceType: dto.serviceType.toUpperCase() as 'AIRTIME',
+            ...(dto.network ? { network: dto.network } : {}),
+            isActive: true,
+          },
+          include: { disco: true },
+        });
+
+        if (product) {
+          resolvedProductId = product.id;
+          purchaseMetadata = {
+            planId: dto.planId,
+            productName: product.name,
+            // For electricity: pass the provider's disco numeric ID to the adapter
+            ...(product.disco
+              ? {
+                  discoExternalCode: product.externalCode,
+                  discoCode: product.disco.code,
+                  discoName: product.disco.name,
+                  meterType: product.meterType ?? 'prepaid',
+                }
+              : {}),
+            // For data: pass plan category + data size
+            ...(product.dataPlanCategory
+              ? {
+                  dataPlanCategory: product.dataPlanCategory,
+                  dataSize: product.dataSize,
+                }
+              : {}),
+          };
+        } else {
+          // planId passed but no matching product — store as-is, adapter handles it
+          purchaseMetadata = { planId: dto.planId };
+        }
+      }
+
       // Create transaction row
       const newTxn = await tx.transaction.create({
         data: {
@@ -81,9 +125,12 @@ export class PurchasesService {
           amountKobo: BigInt(dto.amountKobo),
           recipient: dto.recipient,
           network: dto.network,
-          planId: dto.planId,
           status: 'INITIATED',
           idempotencyKey,
+          ...(resolvedProductId ? { productId: resolvedProductId } : {}),
+          metadata: Object.keys(purchaseMetadata).length > 0
+            ? (purchaseMetadata as import('@prisma/client').Prisma.InputJsonValue)
+            : undefined,
         },
       });
 
@@ -144,7 +191,15 @@ export class PurchasesService {
       {
         transactionId: transaction.id,
         userId,
-        dto: { ...dto, pin: '[REDACTED]' }, // never queue raw PIN
+        dto: {
+          serviceType: dto.serviceType,
+          recipient: dto.recipient,
+          amountKobo: dto.amountKobo,
+          network: dto.network,
+          planId: dto.planId,
+          // Carry resolved metadata (discoExternalCode, meterType, etc.) into the job
+          metadata: (transaction.metadata as Record<string, unknown>) ?? undefined,
+        },
         idempotencyKey,
       },
       {

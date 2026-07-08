@@ -1,13 +1,13 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
-type ThemeMode = 'light' | 'dark' | 'system';
+export type ThemePreference = 'light' | 'dark' | 'system';
 
 interface UiState {
   drawerOpen: boolean;
-  theme: ThemeMode;
+  theme: ThemePreference;
   setDrawerOpen: (v: boolean) => void;
-  setTheme: (t: ThemeMode) => void;
+  setTheme: (t: ThemePreference) => void;
 }
 
 export const useUiStore = create<UiState>()(

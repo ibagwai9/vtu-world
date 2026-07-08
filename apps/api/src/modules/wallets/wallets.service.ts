@@ -38,6 +38,13 @@ export class WalletsService {
     reference: string;
     amountKobo: number;
   }> {
+    const paystackKey = process.env.PAYSTACK_SECRET_KEY ?? '';
+    if (!paystackKey || paystackKey.startsWith('sk_test_REPLACE')) {
+      throw new UnprocessableEntityException(
+        'Payment gateway is not configured. Set PAYSTACK_SECRET_KEY in your .env file.',
+      );
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { phone: true, email: true },
@@ -60,7 +67,7 @@ export class WalletsService {
       },
       {
         headers: {
-          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY ?? ''}`,
+          Authorization: `Bearer ${paystackKey}`,
           'Content-Type': 'application/json',
         },
       },

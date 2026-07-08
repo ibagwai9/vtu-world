@@ -1,0 +1,1 @@
+{"version":3,"file":"otp.dto.d.ts","sourceRoot":"","sources":["otp.dto.ts"],"names":[],"mappings":"AAIA,qBAAa,aAAa;IAGxB,KAAK,EAAG,MAAM,CAAC;IAGf,OAAO,EAAG,UAAU,GAAG,OAAO,GAAG,gBAAgB,CAAC;CACnD;AAED,qBAAa,YAAY;IAGvB,KAAK,EAAG,MAAM,CAAC;IAKf,IAAI,EAAG,MAAM,CAAC;IAGd,OAAO,EAAG,UAAU,GAAG,OAAO,GAAG,gBAAgB,CAAC;CACnD"}

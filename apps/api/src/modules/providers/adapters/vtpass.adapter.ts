@@ -8,6 +8,8 @@ import type {
   Plan,
   PurchasePayload,
   ProviderPurchaseResult,
+  ProviderBalanceResult,
+  ProviderTestResult,
   WebhookResult,
 } from '../provider.interface';
 
@@ -144,6 +146,51 @@ export class VtpassAdapter implements ProviderAdapter {
       message: payload.response_description,
     };
   }
+
+  // ── Balance check ─────────────────────────────────────────────────────────
+
+  async checkBalance(): Promise<ProviderBalanceResult> {
+    const start = Date.now();
+    const retrievedAt = new Date().toISOString();
+    try {
+      const response = await this.client.get<{
+        code?: string;
+        wallet_balance?: number | string;
+        message?: string;
+      }>('/balance');
+
+      const raw = Number(response.data.wallet_balance ?? 0);
+      const balanceKobo = Math.round(raw * 100);
+
+      return {
+        balanceKobo,
+        balanceDisplay: `₦${raw.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`,
+        retrievedAt,
+        rawResponse: response.data,
+      };
+    } catch (error) {
+      this.logger.error('VTpass checkBalance error', error);
+      const latencyMs = Date.now() - start;
+      throw Object.assign(new Error('VTpass balance check failed'), { latencyMs });
+    }
+  }
+
+  // ── Test connection ───────────────────────────────────────────────────────
+
+  async testConnection(): Promise<ProviderTestResult> {
+    const start = Date.now();
+    try {
+      await this.client.get('/balance');
+      return { reachable: true, latencyMs: Date.now() - start };
+    } catch (error) {
+      const latencyMs = Date.now() - start;
+      const msg = error instanceof Error ? error.message : 'Connection failed';
+      this.logger.warn(`VTpass testConnection failed: ${msg}`);
+      return { reachable: false, latencyMs, message: msg };
+    }
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
 
   private mapServiceId(service: ServiceType, network?: string): string {
     const map: Record<string, string> = {

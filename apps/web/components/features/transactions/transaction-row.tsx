@@ -70,7 +70,9 @@ interface TransactionRowProps {
 }
 
 export function TransactionRow({ tx }: TransactionRowProps) {
-  const Icon = SERVICE_ICON[tx.serviceType] ?? ArrowLeftRight;
+  // API returns serviceType in UPPERCASE from Prisma enum — normalise to lowercase
+  const serviceType = tx.serviceType.toLowerCase() as ServiceType;
+  const Icon = SERVICE_ICON[serviceType] ?? ArrowLeftRight;
 
   return (
     <Link
@@ -82,7 +84,7 @@ export function TransactionRow({ tx }: TransactionRowProps) {
         'focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)]',
         'focus-visible:outline-offset-[var(--focus-ring-offset)]',
       ].join(' ')}
-      aria-label={`${SERVICE_LABEL[tx.serviceType]} to ${tx.recipient}, ${formatNaira(tx.amountKobo)}, ${statusLabel(tx.status)}`}
+      aria-label={`${SERVICE_LABEL[serviceType] ?? serviceType} to ${tx.recipient}, ${formatNaira(tx.amountKobo)}, ${statusLabel(tx.status)}`}
     >
       {/* Icon */}
       <span
@@ -95,7 +97,7 @@ export function TransactionRow({ tx }: TransactionRowProps) {
       {/* Info */}
       <div className="flex flex-1 min-w-0 flex-col gap-0.5">
         <span className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)] truncate">
-          {SERVICE_LABEL[tx.serviceType]}
+          {SERVICE_LABEL[serviceType] ?? serviceType}
           {tx.network ? ` · ${tx.network}` : ''}
         </span>
         <span className="text-[var(--font-size-xs)] text-[var(--color-muted)] truncate">

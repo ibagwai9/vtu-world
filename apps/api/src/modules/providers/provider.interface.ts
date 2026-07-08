@@ -27,16 +27,33 @@ export interface Plan {
   priceKobo: number;
   validity?: string;
   externalId: string; // provider-specific plan ID
+  /**
+   * Provider-specific extra data.
+   * For data plans: { planType: 'SME'|'Gifting'|'Corporate Gifting', dataSize: '1GB', networkId: 1 }
+   * For electricity discos: { discoId: 1, meterType: 'prepaid' }
+   */
+  metadata?: Record<string, unknown>;
 }
 
 export interface PurchasePayload {
   serviceType: ServiceType;
-  /** Network/disco/cable provider: 'mtn', 'glo', 'dstv', 'ekedc', etc. */
+  /**
+   * Network/disco/cable provider identifier:
+   *   data/airtime: 'mtn' | 'glo' | 'airtel' | '9mobile'
+   *   electricity:  'ikedc' | 'ekedc' | 'phed' | 'jed' | 'aedc' etc.
+   *   cable:        'dstv' | 'gotv' | 'startimes'
+   */
   network?: string;
   /** Phone number, meter number, smart card number, etc. */
   recipient: string;
   amountKobo: number;
+  /**
+   * For data: the numeric plan ID from the provider's plan list.
+   * For electricity: the meter type ('prepaid' | 'postpaid').
+   */
   planId?: string;
+  /** Any extra payload context (e.g. planType for data, discoId for electricity) */
+  metadata?: Record<string, unknown>;
 }
 
 export type ProviderStatus = 'pending' | 'success' | 'failed';
@@ -54,6 +71,26 @@ export interface WebhookResult {
   transactionId?: string;
   providerReference: string;
   status: ProviderStatus;
+  message?: string;
+}
+
+/** Balance response returned from checkBalance() */
+export interface ProviderBalanceResult {
+  /** Wallet balance in kobo (provider's native unit converted) */
+  balanceKobo: number;
+  /** Human-readable balance string from the provider (e.g. "₦5,000.00") */
+  balanceDisplay?: string;
+  /** ISO timestamp of when the balance was retrieved */
+  retrievedAt: string;
+  /** Raw response from the provider API */
+  rawResponse?: unknown;
+}
+
+/** Result returned from testConnection() */
+export interface ProviderTestResult {
+  reachable: boolean;
+  /** Latency in milliseconds */
+  latencyMs: number;
   message?: string;
 }
 
@@ -91,4 +128,18 @@ export interface ProviderAdapter {
    * Each adapter knows its own webhook shape.
    */
   handleWebhook(rawPayload: unknown, signature?: string): Promise<WebhookResult>;
+
+  /**
+   * Check the provider's wallet/account balance.
+   * Returns balanceKobo for display in the admin panel.
+   * Throws ServiceUnavailableException if the API is unreachable.
+   */
+  checkBalance(): Promise<ProviderBalanceResult>;
+
+  /**
+   * Ping the provider API to confirm connectivity.
+   * Used by the admin test-connection endpoint.
+   * Must not throw — captures errors and returns reachable=false.
+   */
+  testConnection(): Promise<ProviderTestResult>;
 }

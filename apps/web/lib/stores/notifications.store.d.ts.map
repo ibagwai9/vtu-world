@@ -1,0 +1,1 @@
+{"version":3,"file":"notifications.store.d.ts","sourceRoot":"","sources":["notifications.store.ts"],"names":[],"mappings":"AAEA,UAAU,kBAAkB;IAC1B,WAAW,EAAE,MAAM,CAAC;IACpB,cAAc,EAAE,CAAC,CAAC,EAAE,MAAM,KAAK,IAAI,CAAC;IACpC,eAAe,EAAE,MAAM,IAAI,CAAC;IAC5B,WAAW,EAAE,MAAM,IAAI,CAAC;CACzB;AAED,eAAO,MAAM,qBAAqB,iFAK/B,CAAC"}

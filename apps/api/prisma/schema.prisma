@@ -59,6 +59,18 @@ enum AuthType {
   QUERY
 }
 
+// Data plan sub-categories.
+// Each network has SME, GIFTING, and CORPORATE_GIFTING variants
+// with different price points and data sizes.
+enum DataPlanCategory {
+  SME
+  GIFTING
+  CORPORATE_GIFTING
+}
+
+// DiscoType enum removed — replaced by ElectricityDisco lookup table.
+// Admins can now add new DISCOs from the admin panel without a schema migration.
+
 // ── Users ────────────────────────────────────────────────────────────────────
 
 model User {
@@ -290,6 +302,31 @@ model ServiceProviderConfig {
   @@map("service_provider_configs")
 }
 
+// ── Electricity DISCOs ────────────────────────────────────────────────────────
+//
+// Lookup table replacing the old DiscoType enum.
+// Admins add/edit DISCOs via POST/PATCH /admin/discos — no migration needed.
+//
+// providerDiscoId: the numeric ID the specific provider uses for this DISCO
+//   e.g. AdexDataPlug: IKEDC=1, EKEDC=2, PHED=4, JED=6 …
+//   Different providers may use different IDs for the same real-world DISCO,
+//   so this is stored per (disco, provider) in the Product row's externalCode.
+
+model ElectricityDisco {
+  id          String   @id @default(uuid())
+  code        String   @unique // short machine key: 'IKEDC', 'EKEDC', 'PHED' …
+  name        String            // display name: 'Ikeja Electric (IKEDC)'
+  state       String?           // 'Lagos', 'Abuja', etc. — informational
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  products Product[]
+
+  @@index([isActive])
+  @@map("electricity_discos")
+}
+
 // ── Products ──────────────────────────────────────────────────────────────────
 
 model Product {
@@ -298,17 +335,33 @@ model Product {
   serviceType  ServiceType
   network      String?     // 'mtn', 'glo', 'dstv', etc.
   name         String
-  externalCode String      // provider's own plan code
-  priceKobo    BigInt
-  validity     String?     // '1 day', '30 days', etc.
-  isActive     Boolean     @default(true)
-  metadata     Json?
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
 
+  // ── Data plan fields ─────────────────────────────────────────────────────
+  // Category distinguishes SME vs GIFTING vs CORPORATE_GIFTING bundles.
+  // DataPlanCategory stays as an enum — these three categories are stable.
+  dataPlanCategory DataPlanCategory? // null for non-data services
+  dataSize         String?           // human-readable: '500MB', '1GB', '2GB', '1.5GB'
+  dataSizeBytes    BigInt?           // machine-comparable size in bytes
+
+  // ── Electricity fields ───────────────────────────────────────────────────
+  // FK to ElectricityDisco lookup table — admin can add new DISCOs any time.
+  discoId   String?  // FK → electricity_discos.id; null for non-electricity products
+  meterType String?  // 'prepaid' | 'postpaid'
+
+  externalCode String   // provider's own plan/disco ID (e.g. AdexDataPlug: '1' for IKEDC)
+  priceKobo    BigInt   // For electricity: minimum amount (0 = any amount)
+  validity     String?  // '1 day', '30 days', etc.
+  isActive     Boolean  @default(true)
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  disco        ElectricityDisco? @relation(fields: [discoId], references: [id], onDelete: SetNull)
   transactions Transaction[]
 
   @@index([serviceType, network, isActive])
+  @@index([serviceType, dataPlanCategory, network, isActive])
+  @@index([discoId, isActive])
   @@map("products")
 }
 

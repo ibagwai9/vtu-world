@@ -43,7 +43,7 @@ export class PurchaseDto {
   planId?: string;
 
   @IsString()
-  @Length(6, 6, { message: 'PIN must be 6 digits' })
-  @Matches(/^\d{6}$/)
+  @Length(4, 4, { message: 'PIN must be 4 digits' })
+  @Matches(/^\d{4}$/)
   pin!: string;
 }

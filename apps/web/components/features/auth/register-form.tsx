@@ -53,7 +53,6 @@ export function RegisterForm() {
   const {
     register,
     handleSubmit,
-    watch,
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
@@ -65,15 +64,14 @@ export function RegisterForm() {
     },
   });
 
-  const phone = watch('phone');
-
   async function onSubmit(values: FormValues) {
     try {
-      await registerMutation.mutateAsync({
+      const dto: { phone: string; password: string; referralCode?: string } = {
         phone: values.phone,
         password: values.password,
-        referralCode: values.referralCode || undefined,
-      });
+      };
+      if (values.referralCode) dto.referralCode = values.referralCode;
+      await registerMutation.mutateAsync(dto);
       // Redirect to OTP verification for the registered phone
       router.push(`/otp?phone=${encodeURIComponent(values.phone)}&purpose=register`);
     } catch (err) {

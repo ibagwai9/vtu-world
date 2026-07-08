@@ -17,6 +17,10 @@ interface PurchaseJobData {
     amountKobo: number;
     network?: string;
     planId?: string;
+    /** Extra context populated by PurchasesService before queuing.
+     *  For electricity: discoExternalCode, meterType.
+     *  For data: dataPlanCategory, dataSize. */
+    metadata?: Record<string, unknown>;
   };
   idempotencyKey: string;
 }
@@ -61,6 +65,7 @@ export class PurchaseProcessor extends WorkerHost {
             amountKobo: dto.amountKobo,
             network: dto.network,
             planId: dto.planId,
+            metadata: dto.metadata,
           },
           idempotencyKey,
         ),
@@ -84,7 +89,7 @@ export class PurchaseProcessor extends WorkerHost {
             data: {
               status: 'COMPLETED',
               providerReference: result.providerReference,
-              metadata: { providerResponse: result.rawResponse as Record<string, unknown> },
+              metadata: { providerResponse: result.rawResponse } as unknown as import('@prisma/client').Prisma.InputJsonValue,
             },
           }),
         ]);
@@ -171,7 +176,7 @@ export class PurchaseProcessor extends WorkerHost {
         fromStatus: fromStatus as 'INITIATED',
         toStatus: toStatus as 'INITIATED',
         triggeredBy,
-        ...(metadata ? { metadata } : {}),
+        ...(metadata ? { metadata: metadata as unknown as import('@prisma/client').Prisma.InputJsonValue } : {}),
       },
     });
   }

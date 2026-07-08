@@ -33,8 +33,13 @@ export class AuthController {
   @HttpCode(HttpStatus.CREATED)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @ApiOperation({ summary: 'Register a new account' })
-  register(@Body() dto: RegisterDto) {
-    return this.auth.register(dto);
+  register(@Body() dto: RegisterDto, @Req() req: Request) {
+    return this.auth.register(
+      dto,
+      req.headers['x-device-id'] as string | undefined,
+      req.headers['x-device-name'] as string | undefined,
+      req.ip,
+    );
   }
 
   @Public()

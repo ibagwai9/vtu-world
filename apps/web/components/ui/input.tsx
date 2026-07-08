@@ -15,16 +15,18 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   /** Text/icon to render after the input value */
   endAdornment?: React.ReactNode;
   /** Error message — renders below input in red */
-  error?: string;
+  error?: string | undefined;
   /** Helper text — renders below input in muted color */
-  helperText?: string;
+  helperText?: string | undefined;
   /** Label rendered above input */
-  label?: string;
+  label?: string | undefined;
 }
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
   ({ className, type, startAdornment, endAdornment, error, helperText, label, id, ...props }, ref) => {
-    const inputId = id ?? React.useId();
+    // useId must be called unconditionally — use provided id if given, otherwise generated one
+    const generatedId = React.useId();
+    const inputId = id ?? generatedId;
 
     return (
       <div className="flex flex-col gap-1.5 w-full">

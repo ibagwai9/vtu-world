@@ -19,15 +19,16 @@
     "clean": "rm -rf dist coverage"
   },
   "dependencies": {
+    "@nestjs/bullmq": "^11.0.4",
     "@nestjs/common": "^10.3.10",
     "@nestjs/config": "^3.2.3",
     "@nestjs/core": "^10.3.10",
-    "@nestjs/event-emitter": "^2.0.4",
+    "@nestjs/event-emitter": "^2.1.1",
     "@nestjs/jwt": "^10.2.0",
     "@nestjs/passport": "^10.0.3",
     "@nestjs/platform-express": "^10.3.10",
     "@nestjs/platform-socket.io": "^10.3.10",
-    "@nestjs/schedule": "^4.1.0",
+    "@nestjs/schedule": "^4.1.2",
     "@nestjs/swagger": "^7.4.0",
     "@nestjs/throttler": "^6.1.0",
     "@nestjs/websockets": "^10.3.10",
@@ -63,18 +64,34 @@
     "tsconfig-paths": "^4.2.0"
   },
   "jest": {
-    "moduleFileExtensions": ["js", "json", "ts"],
+    "moduleFileExtensions": [
+      "js",
+      "json",
+      "ts"
+    ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
-    "transform": { "^.+\\.(t|j)s$": "ts-jest" },
-    "collectCoverageFrom": ["**/*.(t|j)s"],
+    "transform": {
+      "^.+\\.(t|j)s$": "ts-jest"
+    },
+    "collectCoverageFrom": [
+      "**/*.(t|j)s"
+    ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
     "coverageThresholds": {
-      "global": { "lines": 70 },
-      "./src/modules/wallets/**": { "lines": 90 },
-      "./src/modules/auth/**": { "lines": 90 },
-      "./src/modules/providers/**": { "lines": 85 }
+      "global": {
+        "lines": 70
+      },
+      "./src/modules/wallets/**": {
+        "lines": 90
+      },
+      "./src/modules/auth/**": {
+        "lines": 90
+      },
+      "./src/modules/providers/**": {
+        "lines": 85
+      }
     }
   }
 }

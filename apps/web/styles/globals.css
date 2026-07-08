@@ -1,9 +1,14 @@
-@import './tokens.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  /* Wire Next.js Google Font variables into the design token font variables */
+  :root {
+    --font-family-base:    var(--font-inter, 'Inter'), system-ui, -apple-system, sans-serif;
+    --font-family-display: var(--font-manrope, 'Manrope'), system-ui, -apple-system, sans-serif;
+  }
+
   html {
     font-family: var(--font-family-base);
     background-color: var(--color-bg);

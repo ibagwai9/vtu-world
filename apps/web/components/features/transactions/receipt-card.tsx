@@ -11,7 +11,7 @@ import { CheckCircle2, XCircle, Clock, Download } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { formatNaira, relativeTime } from '@/lib/utils';
+import { formatNaira } from '@/lib/utils';
 import type { TransactionDetail, TransactionStatus } from '@vtu/shared-types';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

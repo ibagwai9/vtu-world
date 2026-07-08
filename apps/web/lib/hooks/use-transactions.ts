@@ -25,28 +25,29 @@ export const txKeys = {
 export function useTransactions(filter?: { serviceType?: ServiceType }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
-  return useInfiniteQuery<
-    { items: TransactionSummary[]; nextCursor?: string; hasMore: boolean },
-    Error
-  >({
+  return useInfiniteQuery({
     queryKey: txKeys.list(filter),
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
+    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
       const params = new URLSearchParams();
-      if (pageParam) params.set('cursor', pageParam as string);
+      if (pageParam) params.set('cursor', pageParam);
       if (filter?.serviceType) params.set('serviceType', filter.serviceType);
       params.set('limit', '20');
 
-      const res = await apiClient.get<TransactionSummary[]>(
-        `/transactions?${params.toString()}`
-      );
+      const res = await apiClient.get<{
+        items: TransactionSummary[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      }>(`/transactions?${params.toString()}`);
+
       if (res.error || !res.data) {
         throw new Error(res.error?.message ?? 'Failed to load transactions');
       }
+
       return {
-        items: res.data,
-        nextCursor: res.meta?.nextCursor,
-        hasMore: res.meta?.hasMore ?? false,
+        items: res.data.items,
+        nextCursor: res.data.nextCursor ?? undefined,
+        hasMore: res.data.hasMore,
       };
     },
     getNextPageParam: (lastPage) =>
