@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, getOrCreateDeviceId } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/ui/logo';
 import {
@@ -42,10 +42,11 @@ export function TopBar() {
     try {
       // Tell the server to revoke the refresh token (httpOnly cookie).
       // Fire-and-forget — we clear local state regardless of server response.
-      await apiClient.post('/auth/logout', {});
+      await apiClient.post('/auth/logout', { deviceId: getOrCreateDeviceId() });
     } catch {
       // Ignore network errors — local state is cleared either way
     } finally {
+      apiClient.forgetSession();
       clearAuth();
       // Clear any session data
       if (typeof window !== 'undefined') {

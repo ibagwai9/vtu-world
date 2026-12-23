@@ -12,17 +12,28 @@
  */
 
 import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { UserProfile } from '@vtu/shared-types';
 
+const PUBLIC_AUTH_PATHS = ['/login', '/register', '/forgot-password', '/otp'];
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const setAuth = useAuthStore((s) => s.setAuth);
   const clearAuth = useAuthStore((s) => s.clearAuth);
   const setLoading = useAuthStore((s) => s.setLoading);
   const accessToken = useAuthStore((s) => s.accessToken);
 
   useEffect(() => {
+    // Do not restore or clear a session on the public auth pages. A stale
+    // refresh token there can race with a fresh login and wipe the new session.
+    if (PUBLIC_AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
+      setLoading(false);
+      return;
+    }
+
     // If there is no token in memory and nothing stored in sessionStorage,
     // skip the /me call entirely — the user is not logged in.
     const hasStoredSession =
@@ -41,7 +52,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!useAuthStore.getState().accessToken) {
         const restored = await apiClient.restoreSession();
         if (!restored) {
-          if (!cancelled) {
+          if (!cancelled && !useAuthStore.getState().accessToken) {
             apiClient.forgetSession();
             clearAuth();
           }
@@ -63,9 +74,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           else clearAuth();
         }
       } else {
-        // 401 or server error — treat as unauthenticated
-        apiClient.forgetSession();
-        clearAuth();
+        // 401 or server error — treat as unauthenticated, but never wipe a
+        // newer session that was created while this request was in flight.
+        if (!useAuthStore.getState().accessToken) {
+          apiClient.forgetSession();
+          clearAuth();
+        }
       }
     }
 

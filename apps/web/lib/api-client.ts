@@ -62,6 +62,14 @@ export function clearRefreshToken(): void {
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
+/** Clear the stored refresh token only if it is still the token that failed. */
+function clearRefreshTokenIfMatches(token: string): void {
+  if (typeof window === 'undefined') return;
+  if (window.localStorage.getItem(REFRESH_TOKEN_KEY) === token) {
+    window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+  }
+}
+
 /**
  * Read the current access token from the auth store without creating a React
  * dependency (safe to call outside components and during SSR where the store
@@ -153,7 +161,7 @@ async function silentRefresh(): Promise<string | null> {
       });
 
       if (!res.ok) {
-        clearRefreshToken();
+        clearRefreshTokenIfMatches(refreshToken);
         return null;
       }
 
@@ -219,8 +227,18 @@ async function request<T>(
     };
   }
 
+  // Auth endpoints can return 401 for bad credentials or an expired code.
+  // Never hide those real errors behind "Session expired" and never try to
+  // refresh a login/refresh request.
+  const isAuthEndpoint =
+    path.startsWith('/auth/login') ||
+    path.startsWith('/auth/register') ||
+    path.startsWith('/auth/refresh') ||
+    path.startsWith('/auth/otp/') ||
+    path.startsWith('/auth/logout');
+
   // 401 → try silent refresh, then retry once
-  if (res.status === 401 && !isRetry) {
+  if (res.status === 401 && !isRetry && !isAuthEndpoint) {
     const newToken = await silentRefresh();
 
     if (newToken) {
