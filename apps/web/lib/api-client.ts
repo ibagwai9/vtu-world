@@ -12,6 +12,7 @@
  */
 
 import type { ApiResponse } from '@vtu/shared-types';
+import { safeUuid } from './uuid';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -28,12 +29,38 @@ export interface RequestOptions {
 
 interface RefreshResponse {
   accessToken: string;
+  refreshToken?: string;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const BASE_URL =
+const RAW_BASE_URL =
   (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
+const BASE_URL = RAW_BASE_URL.endsWith('/api/v1')
+  ? RAW_BASE_URL
+  : `${RAW_BASE_URL}/api/v1`;
+
+const REFRESH_TOKEN_KEY = 'vtu_refresh_token';
+const DEVICE_ID_KEY = 'vtu_device_id';
+
+export function getOrCreateDeviceId(): string {
+  if (typeof window === 'undefined') return 'ssr';
+  const existing = window.localStorage.getItem(DEVICE_ID_KEY);
+  if (existing) return existing;
+  const id = safeUuid();
+  window.localStorage.setItem(DEVICE_ID_KEY, id);
+  return id;
+}
+
+export function storeRefreshToken(refreshToken?: string | null): void {
+  if (typeof window === 'undefined' || !refreshToken) return;
+  window.localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+}
+
+export function clearRefreshToken(): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+}
 
 /**
  * Read the current access token from the auth store without creating a React
@@ -86,6 +113,10 @@ function buildHeaders(
     Accept: 'application/json',
   };
 
+  if (typeof window !== 'undefined') {
+    headers['X-Device-Id'] = getOrCreateDeviceId();
+  }
+
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
@@ -110,16 +141,25 @@ async function silentRefresh(): Promise<string | null> {
 
   refreshPromise = (async () => {
     try {
+      if (typeof window === 'undefined') return null;
+      const refreshToken = window.localStorage.getItem(REFRESH_TOKEN_KEY);
+      if (!refreshToken) return null;
+
       const res = await fetch(`${BASE_URL}/auth/refresh`, {
         method: 'POST',
-        credentials: 'include', // refresh token is in an httpOnly cookie
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ refreshToken, deviceId: getOrCreateDeviceId() }),
       });
 
-      if (!res.ok) return null;
+      if (!res.ok) {
+        clearRefreshToken();
+        return null;
+      }
 
       const body = (await res.json()) as ApiResponse<RefreshResponse>;
       if (!body.data?.accessToken) return null;
+      if (body.data.refreshToken) storeRefreshToken(body.data.refreshToken);
 
       const setter = getSetAccessToken();
       setter?.(body.data.accessToken);
@@ -216,5 +256,15 @@ export const apiClient = {
 
   del<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>> {
     return request<T>('DELETE', path, undefined, options);
+  },
+
+  async restoreSession(): Promise<boolean> {
+    if (getAccessToken()) return true;
+    const token = await silentRefresh();
+    return Boolean(token);
+  },
+
+  forgetSession(): void {
+    clearRefreshToken();
   },
 } as const;

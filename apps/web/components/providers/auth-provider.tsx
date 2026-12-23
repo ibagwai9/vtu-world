@@ -25,15 +25,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // If there is no token in memory and nothing stored in sessionStorage,
     // skip the /me call entirely — the user is not logged in.
-    const sessionUser =
-      typeof window !== 'undefined' ? sessionStorage.getItem('vtu:user') : null;
+    const hasStoredSession =
+      typeof window !== 'undefined' &&
+      Boolean(sessionStorage.getItem('vtu:user') || localStorage.getItem('vtu_refresh_token'));
 
-    if (!accessToken && !sessionUser) return;
+    if (!accessToken && !hasStoredSession) {
+      setLoading(false);
+      return;
+    }
 
     let cancelled = false;
 
     async function fetchMe() {
       setLoading(true);
+      if (!useAuthStore.getState().accessToken) {
+        const restored = await apiClient.restoreSession();
+        if (!restored) {
+          if (!cancelled) {
+            apiClient.forgetSession();
+            clearAuth();
+          }
+          return;
+        }
+      }
       const res = await apiClient.get<UserProfile>('/users/me');
       if (cancelled) return;
 
@@ -50,6 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         // 401 or server error — treat as unauthenticated
+        apiClient.forgetSession();
         clearAuth();
       }
     }

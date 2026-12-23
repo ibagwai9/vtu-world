@@ -15,7 +15,7 @@ import { Eye, EyeOff, Phone, Lock, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
-import { useRegister } from '@/lib/hooks/use-auth';
+import { hasAuthTokens, useRegister } from '@/lib/hooks/use-auth';
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 
@@ -71,8 +71,13 @@ export function RegisterForm() {
         password: values.password,
       };
       if (values.referralCode) dto.referralCode = values.referralCode;
-      await registerMutation.mutateAsync(dto);
-      // Redirect to OTP verification for the registered phone
+      const result = await registerMutation.mutateAsync(dto);
+      if (hasAuthTokens(result)) {
+        // Development returns tokens directly — skip OTP and sign the user in.
+        router.replace('/dashboard');
+        return;
+      }
+      // Production: redirect to OTP verification for the registered phone
       router.push(`/otp?phone=${encodeURIComponent(values.phone)}&purpose=register`);
     } catch (err) {
       toast({

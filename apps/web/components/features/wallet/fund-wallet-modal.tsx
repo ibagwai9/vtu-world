@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useFundWallet } from '@/lib/hooks/use-wallet';
 import { formatNaira } from '@/lib/utils';
+import { safeUuid } from '@/lib/uuid';
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 
@@ -89,7 +90,7 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
     try {
       const result = await fundMutation.mutateAsync({
         amountKobo: kobo,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: safeUuid(),
       });
 
       // Redirect to payment gateway

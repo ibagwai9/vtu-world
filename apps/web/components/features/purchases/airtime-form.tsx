@@ -22,6 +22,7 @@ import { useToast } from '@/components/ui/toast';
 import { PinModal } from './pin-modal';
 import { usePurchase } from '@/lib/hooks/use-purchase';
 import { formatNaira } from '@/lib/utils';
+import { safeUuid } from '@/lib/uuid';
 
 // ── Networks ──────────────────────────────────────────────────────────────────
 
@@ -91,7 +92,7 @@ export function AirtimeForm() {
         amountKobo: pendingValues.amountKobo,
         network: pendingValues.network,
         pin,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: safeUuid(),
       });
 
       setPinOpen(false);

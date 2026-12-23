@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useLogin } from '@/lib/hooks/use-auth';
+import { safeUuid } from '@/lib/uuid';
 
 // ── Validation schema ─────────────────────────────────────────────────────────
 
@@ -143,7 +144,7 @@ function getOrCreateDeviceId(): string {
   const key = 'vtu_device_id';
   const existing = localStorage.getItem(key);
   if (existing) return existing;
-  const id = crypto.randomUUID();
+  const id = safeUuid();
   localStorage.setItem(key, id);
   return id;
 }

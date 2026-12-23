@@ -23,6 +23,7 @@ import { useToast } from '@/components/ui/toast';
 import { PinModal } from './pin-modal';
 import { usePurchase, useDataPlans } from '@/lib/hooks/use-purchase';
 import { formatNaira, cn } from '@/lib/utils';
+import { safeUuid } from '@/lib/uuid';
 import type { ProductSummary } from '@vtu/shared-types';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -144,7 +145,7 @@ export function DataPurchaseForm() {
         network: pendingValues.network,
         planId: pendingValues.planId,
         pin,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey: safeUuid(),
       });
 
       setPinOpen(false);
