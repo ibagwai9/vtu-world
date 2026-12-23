@@ -13,6 +13,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import type { RegisterDto } from './dto/register.dto';
+import type { OtpVerifyDto } from './dto/otp.dto';
 import type { LoginDto, RefreshTokenDto } from './dto/login.dto';
 import type { SetPinDto, ChangePinDto, VerifyPinDto } from './dto/pin.dto';
 import type { UserProfile } from '@vtu/shared-types';
@@ -93,10 +94,60 @@ export class AuthService {
       };
     }
 
-    // Production: send OTP for phone verification
-    await this.otp.generateAndSend(dto.phone, 'register');
+    // Production: send OTP for phone verification. The account already exists, so
+    // keep the response successful even if the SMS fails; the user can resend the code.
+    try {
+      await this.otp.generateAndSend(dto.phone, 'register');
+    } catch (err) {
+      this.logger.error(
+        `Failed to send registration OTP for ${dto.phone}: ${(err as Error).message}`,
+      );
+    }
 
     return { message: 'Account created. Please verify your phone number.' };
+  }
+
+  async verifyOtp(
+    dto: OtpVerifyDto,
+    deviceId?: string,
+    deviceName?: string,
+    ipAddress?: string,
+  ): Promise<(IssuedTokens & { user: UserProfile }) | { message: string }> {
+    await this.otp.verify(dto.phone, dto.code, dto.purpose);
+
+    if (dto.purpose === 'reset_password') {
+      return { message: 'Code verified. You can now reset your password.' };
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
+    if (!user) {
+      throw new UnauthorizedException('Invalid phone number or password');
+    }
+    if (user.isSuspended) {
+      throw new ForbiddenException(
+        'Your account has been suspended. Please contact support.',
+      );
+    }
+
+    const verifiedUser =
+      dto.purpose === 'register' && !user.phoneVerified
+        ? await this.prisma.user.update({
+            where: { id: user.id },
+            data: { phoneVerified: true, phoneVerifiedAt: new Date() },
+          })
+        : user;
+
+    const issued = await this.tokens.issueTokens(
+      { id: verifiedUser.id, phone: verifiedUser.phone },
+      deviceId ?? 'web',
+      deviceName ?? 'Web Client',
+      ipAddress,
+    );
+
+    return {
+      ...issued,
+      user: this.toUserProfile(verifiedUser),
+    };
   }
 
   async login(

@@ -8,6 +8,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     logger: ['error', 'warn', 'log'],
+    rawBody: true,
   });
 
   // Versioned API: /api/v1/...
@@ -33,9 +34,16 @@ async function bootstrap() {
   // Global error envelope: { data: null, error: { code, message } }
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  // CORS — web client origin
+  // CORS — comma-separated list of allowed web origins.
+  // Reads CORS_ORIGINS if set, else APP_URL. Example:
+  //   CORS_ORIGINS=https://zenvtu.com,https://www.zenvtu.com,http://zenvtu.com,http://www.zenvtu.com
+  const allowedOrigins = (process.env.CORS_ORIGINS ?? process.env.APP_URL ?? 'http://localhost:3000')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.enableCors({
-    origin: process.env.APP_URL ?? 'http://localhost:5000',
+    origin: allowedOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: [

@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, ServiceUnavailableException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as crypto from 'crypto';
 
@@ -34,7 +34,7 @@ export class OtpService {
     if (process.env.NODE_ENV !== 'production') {
       this.logger.log(`OTP for ${phone} (${purpose}): ${code}`);
     } else {
-      await this.sendSms(phone, `Your VTU Platform code: ${code}. Valid for 5 minutes.`);
+      await this.sendSms(phone, `Your ZenVTU code: ${code}. Valid for 5 minutes.`);
     }
   }
 
@@ -82,8 +82,54 @@ export class OtpService {
   }
 
   private async sendSms(phone: string, message: string): Promise<void> {
-    // TODO: integrate Termii or other SMS provider
-    // const apiKey = process.env.TERMII_API_KEY;
-    this.logger.log(`[SMS] To: ${phone} | Message: ${message}`);
+    const provider = (process.env.SMS_PROVIDER ?? '').toLowerCase();
+    const apiKey = process.env.TERMII_API_KEY;
+
+    if (provider === 'termii' && apiKey) {
+      const senderId = process.env.TERMII_SENDER_ID ?? 'ZenVTU';
+      let res: Response;
+      try {
+        res = await fetch('https://api.ng.termii.com/api/sms/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            to: this.toInternationalPhone(phone),
+            from: senderId,
+            sms: message,
+            type: 'plain',
+            channel: 'generic',
+            api_key: apiKey,
+          }),
+        });
+      } catch (err) {
+        this.logger.error(`Termii SMS request failed: ${(err as Error).message}`);
+        throw new ServiceUnavailableException('Could not send verification code. Please try again.');
+      }
+
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        this.logger.error(`Termii SMS failed (${res.status}): ${body.slice(0, 200)}`);
+        throw new ServiceUnavailableException('Could not send verification code. Please try again.');
+      }
+
+      return;
+    }
+
+    if (process.env.NODE_ENV === 'production') {
+      this.logger.warn(
+        'SMS provider is not configured. Set SMS_PROVIDER=termii and TERMII_API_KEY to send OTP codes.',
+      );
+      return;
+    }
+
+    this.logger.log(`[SMS dev] To: ${phone} | Message: ${message}`);
+  }
+
+  /** Termii expects Nigerian numbers in international format, e.g. 2348012345678. */
+  private toInternationalPhone(phone: string): string {
+    const digits = phone.replace(/\D/g, '');
+    if (digits.startsWith('234')) return digits;
+    if (digits.startsWith('0')) return `234${digits.slice(1)}`;
+    return digits;
   }
 }

@@ -65,8 +65,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({ summary: 'Verify OTP code' })
-  verifyOtp(@Body() dto: OtpVerifyDto) {
-    return this.otp.verify(dto.phone, dto.code, dto.purpose);
+  verifyOtp(@Body() dto: OtpVerifyDto, @Req() req: Request) {
+    return this.auth.verifyOtp(
+      dto,
+      req.headers['x-device-id'] as string | undefined,
+      req.headers['x-device-name'] as string | undefined,
+      req.ip,
+    );
   }
 
   @Public()

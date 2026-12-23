@@ -80,6 +80,8 @@ model User {
   passwordHash   String
   pinHash        String?
   kycTier        KycTier   @default(TIER0)
+  phoneVerified  Boolean   @default(false)
+  phoneVerifiedAt DateTime?
   isActive       Boolean   @default(true)
   isSuspended    Boolean   @default(false)
   suspendedAt    DateTime?
@@ -205,6 +207,28 @@ model OtpCode {
 
   @@index([phone, purpose])
   @@map("otp_codes")
+}
+
+// Termii SMS delivery reports received on the webhook.
+// One row per Termii message; a later report for the same message updates it.
+model TermiiDeliveryReport {
+  id        String   @id @default(uuid())
+  messageId String   @unique
+  requestId String?
+  type      String?
+  receiver  String?
+  sender    String?
+  status    String?
+  channel   String?
+  cost      String?
+  sentAt    String?
+  payload   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([receiver, createdAt])
+  @@index([status])
+  @@map("termii_delivery_reports")
 }
 
 // ── Wallet & Ledger ───────────────────────────────────────────────────────────

@@ -193,6 +193,9 @@ export interface AuthTokensResponse {
   user: UserProfile;
 }
 
+/** OTP verification returns tokens for register/login, or a message for password reset. */
+export type OtpVerifyResponse = AuthTokensResponse | { message: string };
+
 export interface SetPinDto {
   pin: string; // 4 digits
 }
