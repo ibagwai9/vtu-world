@@ -32,14 +32,18 @@ import { apiClient } from '@/lib/api-client';
 import { safeUuid } from '@/lib/uuid';
 import { cn, formatNaira } from '@/lib/utils';
 import {
+  MAX_AIRTIME_KOBO,
   MAX_BULK_ROWS,
+  MIN_AIRTIME_KOBO,
   NETWORKS,
   buildPlansByNetwork,
   initialDefaultBundles,
+  parseNairaAmount,
   summarizeBulkRows,
   validateBulkRows,
   type BulkRow,
   type BulkRowStatus,
+  type BulkService,
   type NetworkName,
   type RawBulkRow,
 } from '@/lib/bulk-data';
@@ -120,14 +124,16 @@ function OutcomeBadge({ outcome }: { outcome: BulkResultOutcome }) {
 }
 
 interface RowEditorProps {
+  service: BulkService;
   row: BulkRow;
-  onSave: (fields: { phone: string; bundle: string; network: string }) => void;
+  onSave: (fields: { phone: string; bundle: string; amount: string; network: string }) => void;
   onCancel: () => void;
 }
 
-function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
+function RowEditor({ service, row, onSave, onCancel }: RowEditorProps) {
+  const isAirtime = service === 'airtime';
   const [phone, setPhone] = React.useState(row.rawPhone);
-  const [bundle, setBundle] = React.useState(row.rawBundle);
+  const [value, setValue] = React.useState(isAirtime ? row.rawAmount : row.rawBundle);
   const [network, setNetwork] = React.useState(row.rawNetwork);
 
   return (
@@ -135,7 +141,12 @@ function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
       className="flex flex-col gap-3 p-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave({ phone, bundle, network });
+        onSave({
+          phone,
+          bundle: isAirtime ? '' : value,
+          amount: isAirtime ? value : '',
+          network,
+        });
       }}
     >
       <p className="text-xs font-medium text-[var(--color-muted)]">Fix row {row.sourceRow}</p>
@@ -149,11 +160,12 @@ function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
           placeholder="08031234567"
         />
         <Input
-          label="Bundle"
-          value={bundle}
-          onChange={(event) => setBundle(event.target.value)}
-          placeholder="e.g. 1GB"
-          helperText="Blank uses the network default."
+          label={isAirtime ? 'Amount (₦)' : 'Bundle'}
+          inputMode={isAirtime ? 'decimal' : undefined}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          placeholder={isAirtime ? 'e.g. 100' : 'e.g. 1GB'}
+          helperText={isAirtime ? 'Blank uses the default amount.' : 'Blank uses the network default.'}
         />
         <div className="flex flex-col gap-1.5">
           <label
@@ -190,19 +202,22 @@ function RowEditor({ row, onSave, onCancel }: RowEditorProps) {
 }
 
 interface PreviewRowProps {
+  service: BulkService;
   row: BulkRow;
   editing: boolean;
   onEdit: () => void;
   onCancelEdit: () => void;
-  onSave: (fields: { phone: string; bundle: string; network: string }) => void;
+  onSave: (fields: { phone: string; bundle: string; amount: string; network: string }) => void;
   onRemove: () => void;
 }
 
-function PreviewRow({ row, editing, onEdit, onCancelEdit, onSave, onRemove }: PreviewRowProps) {
+function PreviewRow({ service, row, editing, onEdit, onCancelEdit, onSave, onRemove }: PreviewRowProps) {
+  const isAirtime = service === 'airtime';
+
   if (editing) {
     return (
       <li className="bg-[var(--color-surface-2)]">
-        <RowEditor row={row} onSave={onSave} onCancel={onCancelEdit} />
+        <RowEditor service={service} row={row} onSave={onSave} onCancel={onCancelEdit} />
       </li>
     );
   }
@@ -223,7 +238,8 @@ function PreviewRow({ row, editing, onEdit, onCancelEdit, onSave, onRemove }: Pr
           <StatusBadge status={row.status} />
         </div>
         <p className="break-words text-xs text-[var(--color-text-sub)]">
-          {row.network ?? 'Unknown network'} · {row.bundle || '—'} · {priceText}
+          {row.network ?? 'Unknown network'} ·{' '}
+          {isAirtime ? priceText : `${row.bundle || '—'} · ${priceText}`}
         </p>
         {row.reason !== 'ok' && (
           <p className="break-words text-xs font-medium text-[var(--color-text)]">{row.reason}</p>
@@ -242,7 +258,14 @@ function PreviewRow({ row, editing, onEdit, onCancelEdit, onSave, onRemove }: Pr
       </div>
 
       {/* Desktop table row */}
-      <div className="hidden md:grid md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_minmax(0,1.5fr)_148px] md:items-start md:gap-2 md:px-3 md:py-2.5">
+      <div
+        className={cn(
+          'hidden md:grid md:items-start md:gap-2 md:px-3 md:py-2.5',
+          isAirtime
+            ? 'md:grid-cols-[minmax(0,1.15fr)_84px_108px_minmax(0,1.6fr)_148px]'
+            : 'md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_minmax(0,1.5fr)_148px]',
+        )}
+      >
         <div className="min-w-0">
           <p className="break-all text-sm font-semibold text-[var(--color-text)]">
             {row.phone || row.rawPhone || '—'}
@@ -250,8 +273,14 @@ function PreviewRow({ row, editing, onEdit, onCancelEdit, onSave, onRemove }: Pr
           <p className="text-[11px] text-[var(--color-muted)]">Row {row.sourceRow}</p>
         </div>
         <div className="text-sm text-[var(--color-text-sub)]">{row.network ?? 'Unknown'}</div>
-        <div className="text-sm text-[var(--color-text-sub)]">{row.bundle || '—'}</div>
-        <div className="text-sm text-[var(--color-text-sub)]">{priceText}</div>
+        {isAirtime ? (
+          <div className="text-sm text-[var(--color-text-sub)]">{priceText}</div>
+        ) : (
+          <>
+            <div className="text-sm text-[var(--color-text-sub)]">{row.bundle || '—'}</div>
+            <div className="text-sm text-[var(--color-text-sub)]">{priceText}</div>
+          </>
+        )}
         <div className="flex min-w-0 flex-col items-start gap-1">
           <StatusBadge status={row.status} />
           {row.reason !== 'ok' && (
@@ -288,7 +317,8 @@ function PreviewRow({ row, editing, onEdit, onCancelEdit, onSave, onRemove }: Pr
   );
 }
 
-function ResultRow({ row, result }: { row: BulkRow; result: BulkRowResult }) {
+function ResultRow({ service, row, result }: { service: BulkService; row: BulkRow; result: BulkRowResult }) {
+  const isAirtime = service === 'airtime';
   const priceText = row.unitPriceKobo !== undefined ? formatNaira(row.unitPriceKobo) : '—';
   const refText = result.transactionId
     ? `${result.transactionId}${result.status ? ` · ${result.status}` : ''}`
@@ -308,7 +338,8 @@ function ResultRow({ row, result }: { row: BulkRow; result: BulkRowResult }) {
           <OutcomeBadge outcome={result.outcome} />
         </div>
         <p className="break-words text-xs text-[var(--color-text-sub)]">
-          {row.network ?? 'Unknown network'} · {row.bundle || '—'} · {priceText}
+          {row.network ?? 'Unknown network'} ·{' '}
+          {isAirtime ? priceText : `${row.bundle || '—'} · ${priceText}`}
         </p>
         {result.message && (
           <p className="break-words text-xs text-[var(--color-text-sub)]">{result.message}</p>
@@ -319,7 +350,14 @@ function ResultRow({ row, result }: { row: BulkRow; result: BulkRowResult }) {
       </div>
 
       {/* Desktop table row */}
-      <div className="hidden md:grid md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_100px_minmax(0,1.7fr)] md:items-start md:gap-2 md:px-3 md:py-2.5">
+      <div
+        className={cn(
+          'hidden md:grid md:items-start md:gap-2 md:px-3 md:py-2.5',
+          isAirtime
+            ? 'md:grid-cols-[minmax(0,1.15fr)_84px_108px_100px_minmax(0,1.7fr)]'
+            : 'md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_100px_minmax(0,1.7fr)]',
+        )}
+      >
         <div className="min-w-0">
           <p className="break-all text-sm font-semibold text-[var(--color-text)]">
             {row.phone || row.rawPhone || '—'}
@@ -327,8 +365,14 @@ function ResultRow({ row, result }: { row: BulkRow; result: BulkRowResult }) {
           <p className="text-[11px] text-[var(--color-muted)]">Row {row.sourceRow}</p>
         </div>
         <div className="text-sm text-[var(--color-text-sub)]">{row.network ?? 'Unknown'}</div>
-        <div className="text-sm text-[var(--color-text-sub)]">{row.bundle || '—'}</div>
-        <div className="text-sm text-[var(--color-text-sub)]">{priceText}</div>
+        {isAirtime ? (
+          <div className="text-sm text-[var(--color-text-sub)]">{priceText}</div>
+        ) : (
+          <>
+            <div className="text-sm text-[var(--color-text-sub)]">{row.bundle || '—'}</div>
+            <div className="text-sm text-[var(--color-text-sub)]">{priceText}</div>
+          </>
+        )}
         <div>
           <OutcomeBadge outcome={result.outcome} />
         </div>
@@ -345,11 +389,12 @@ function ResultRow({ row, result }: { row: BulkRow; result: BulkRowResult }) {
   );
 }
 
-export function BulkDataClient() {
+export function BulkPurchasePanel({ service }: { service: BulkService }) {
+  const isAirtime = service === 'airtime';
   const queryClient = useQueryClient();
-  const plansQuery = useAllDataPlans();
+  const plansQuery = useAllDataPlans(!isAirtime);
   const walletQuery = useWallet();
-  const pendingQuery = usePendingDataTransactions();
+  const pendingQuery = usePendingDataTransactions(service);
 
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -363,6 +408,7 @@ export function BulkDataClient() {
   const [resultsBusy, setResultsBusy] = React.useState(false);
 
   const [defaults, setDefaults] = React.useState<Partial<Record<NetworkName, string>>>({});
+  const [defaultAirtimeInput, setDefaultAirtimeInput] = React.useState('100');
   const [networkFilter, setNetworkFilter] = React.useState<NetworkFilter>('all');
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('all');
   const [page, setPage] = React.useState(1);
@@ -410,17 +456,29 @@ export function BulkDataClient() {
         recipient: order.recipient,
         planId: order.planId,
         productName: order.productName,
+        amountKobo: order.amountKobo,
       })),
     [pendingQuery.data],
   );
 
+  const defaultAirtimeKobo = React.useMemo(() => {
+    const naira = parseNairaAmount(defaultAirtimeInput);
+    return naira === null ? null : Math.round(naira * 100);
+  }, [defaultAirtimeInput]);
+
   const rows = React.useMemo(
-    () => validateBulkRows(rawRows, plansByNetwork, defaults, pendingOrders),
-    [rawRows, plansByNetwork, defaults, pendingOrders],
+    () =>
+      validateBulkRows(rawRows, plansByNetwork, defaults, pendingOrders, {
+        service,
+        defaultAirtimeKobo,
+      }),
+    [rawRows, plansByNetwork, defaults, pendingOrders, service, defaultAirtimeKobo],
   );
 
   const summary = React.useMemo(() => summarizeBulkRows(rows), [rows]);
-  const plansReady = Boolean(plansQuery.data) && !plansQuery.isLoading && !plansQuery.isError;
+  const plansReady = isAirtime
+    ? true
+    : Boolean(plansQuery.data) && !plansQuery.isLoading && !plansQuery.isError;
   const balanceKobo = walletQuery.data?.balanceKobo;
   const walletKnown = typeof balanceKobo === 'number';
   const shortfallKobo = walletKnown ? Math.max(0, summary.totalKobo - balanceKobo) : 0;
@@ -507,7 +565,7 @@ export function BulkDataClient() {
     setTemplateBusy(true);
     setFileError(null);
     try {
-      await downloadBulkTemplate();
+      await downloadBulkTemplate(service);
     } catch (error) {
       setFileError(error instanceof Error ? error.message : 'Could not create the template file.');
     } finally {
@@ -520,7 +578,7 @@ export function BulkDataClient() {
     setFileError(null);
     setFileBusy(true);
     try {
-      const parsed = await parseBulkFile(file);
+      const parsed = await parseBulkFile(file, service);
       setRawRows(parsed);
       setFileName(file.name);
       setNetworkFilter('all');
@@ -545,7 +603,10 @@ export function BulkDataClient() {
     }
   }
 
-  function handleSaveRow(id: string, fields: { phone: string; bundle: string; network: string }) {
+  function handleSaveRow(
+    id: string,
+    fields: { phone: string; bundle: string; amount: string; network: string },
+  ) {
     setRawRows((prev) =>
       prev.map((row) =>
         row.id === id
@@ -553,6 +614,7 @@ export function BulkDataClient() {
               ...row,
               phone: fields.phone,
               bundle: fields.bundle,
+              amount: fields.amount,
               network: fields.network,
             }
           : row,
@@ -571,7 +633,7 @@ export function BulkDataClient() {
     setReportBusy(true);
     setFileError(null);
     try {
-      await downloadErrorReport(rows);
+      await downloadErrorReport(rows, service);
     } catch (error) {
       setFileError(error instanceof Error ? error.message : 'Could not create the error report.');
     } finally {
@@ -583,7 +645,7 @@ export function BulkDataClient() {
     setResultsBusy(true);
     setFileError(null);
     try {
-      await downloadResultsFile(batchRows, results, batchId, isDryRun);
+      await downloadResultsFile(batchRows, results, batchId, isDryRun, service);
     } catch (error) {
       setFileError(error instanceof Error ? error.message : 'Could not create the results file.');
     } finally {
@@ -657,14 +719,22 @@ export function BulkDataClient() {
         try {
           const res = await apiClient.post<PurchaseResponse>(
             '/purchases',
-            {
-              serviceType: 'data',
-              recipient: row.phone,
-              amountKobo: row.unitPriceKobo,
-              network: row.network,
-              planId: row.planId,
-              pin,
-            },
+            isAirtime
+              ? {
+                  serviceType: 'airtime',
+                  recipient: row.phone,
+                  amountKobo: row.unitPriceKobo,
+                  network: row.network,
+                  pin,
+                }
+              : {
+                  serviceType: 'data',
+                  recipient: row.phone,
+                  amountKobo: row.unitPriceKobo,
+                  network: row.network,
+                  planId: row.planId,
+                  pin,
+                },
             { idempotencyKey: `bulk_${runBatchId}_${row.id}` },
           );
           if (res.error || !res.data) {
@@ -722,11 +792,21 @@ export function BulkDataClient() {
                 Upload a number file
               </h2>
               <p className="text-sm text-[var(--color-text-sub)]">
-                Columns: <code className="font-semibold">phone</code> (required),{' '}
-                <code className="font-semibold">bundle</code> (optional, e.g. 1GB),{' '}
-                <code className="font-semibold">network</code> (optional). Accepts .xlsx and .csv.
-                Up to {MAX_BULK_ROWS.toLocaleString()} rows per file. Mixed networks are fine —
-                each number&apos;s prefix finds its network.
+                {isAirtime ? (
+                  <>
+                    Columns: <code className="font-semibold">phone</code> (required),{' '}
+                    <code className="font-semibold">amount</code> (optional if you set a default,
+                    e.g. 100), <code className="font-semibold">network</code> (optional).{' '}
+                  </>
+                ) : (
+                  <>
+                    Columns: <code className="font-semibold">phone</code> (required),{' '}
+                    <code className="font-semibold">bundle</code> (optional, e.g. 1GB),{' '}
+                    <code className="font-semibold">network</code> (optional).{' '}
+                  </>
+                )}
+                Accepts .xlsx and .csv. Up to {MAX_BULK_ROWS.toLocaleString()} rows per file. Mixed
+                networks are fine — each number&apos;s prefix finds its network.
               </p>
             </div>
             <Button
@@ -780,7 +860,7 @@ export function BulkDataClient() {
                 type="file"
                 accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
                 className="sr-only"
-                aria-label="Choose bulk data file"
+                aria-label={`Choose bulk ${service} file`}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = '';
@@ -817,14 +897,14 @@ export function BulkDataClient() {
         </CardContent>
       </Card>
 
-      {plansQuery.isLoading && (
+      {!isAirtime && plansQuery.isLoading && (
         <div className="flex items-center gap-2 text-sm text-[var(--color-muted)]">
           <Spinner size="sm" className="text-[var(--color-primary)]" />
           Loading live bundle prices…
         </div>
       )}
 
-      {plansQuery.isError && (
+      {!isAirtime && plansQuery.isError && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]"
@@ -935,51 +1015,66 @@ export function BulkDataClient() {
             </CardContent>
           </Card>
 
-          {/* Default bundles */}
+          {/* Default bundle / amount */}
           <Card>
             <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
               <div className="flex flex-col gap-1">
                 <h2 className="font-display text-base font-semibold text-[var(--color-text)]">
-                  Default bundle for blank rows
+                  {isAirtime ? 'Default amount for blank rows' : 'Default bundle for blank rows'}
                 </h2>
                 <p className="text-sm text-[var(--color-text-sub)]">
-                  Rows without a bundle use this size for their network. Prices come from the live
-                  bundle table.
+                  {isAirtime
+                    ? 'Rows without an amount use this amount in naira. Each row can still set its own amount.'
+                    : 'Rows without a bundle use this size for their network. Prices come from the live bundle table.'}
                 </p>
               </div>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {NETWORKS.map((net) => {
-                  const options = plansByNetwork[net] ?? [];
-                  const selectId = `bulk-default-${net}`;
-                  return (
-                    <div key={net} className="flex min-w-0 flex-col gap-1.5">
-                      <label
-                        htmlFor={selectId}
-                        className="text-xs font-medium text-[var(--color-text-sub)]"
-                      >
-                        {net}
-                      </label>
-                      <select
-                        id={selectId}
-                        className={selectClass}
-                        value={defaults[net] ?? ''}
-                        disabled={!options.length}
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setDefaults((prev) => ({ ...prev, [net]: value }));
-                        }}
-                      >
-                        {!options.length && <option value="">No bundles</option>}
-                        {options.map((option) => (
-                          <option key={option.label} value={option.label}>
-                            {option.label} · {formatNaira(option.priceKobo)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  );
-                })}
-              </div>
+              {isAirtime ? (
+                <div className="sm:max-w-xs">
+                  <Input
+                    label="Default amount (₦)"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="e.g. 100"
+                    value={defaultAirtimeInput}
+                    onChange={(event) => setDefaultAirtimeInput(event.target.value)}
+                    helperText={`Min ${formatNaira(MIN_AIRTIME_KOBO)}, max ${formatNaira(MAX_AIRTIME_KOBO)} per row.`}
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {NETWORKS.map((net) => {
+                    const options = plansByNetwork[net] ?? [];
+                    const selectId = `bulk-default-${net}`;
+                    return (
+                      <div key={net} className="flex min-w-0 flex-col gap-1.5">
+                        <label
+                          htmlFor={selectId}
+                          className="text-xs font-medium text-[var(--color-text-sub)]"
+                        >
+                          {net}
+                        </label>
+                        <select
+                          id={selectId}
+                          className={selectClass}
+                          value={defaults[net] ?? ''}
+                          disabled={!options.length}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setDefaults((prev) => ({ ...prev, [net]: value }));
+                          }}
+                        >
+                          {!options.length && <option value="">No bundles</option>}
+                          {options.map((option) => (
+                            <option key={option.label} value={option.label}>
+                              {option.label} · {formatNaira(option.priceKobo)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -1064,18 +1159,38 @@ export function BulkDataClient() {
                 </p>
               ) : (
                 <div className="overflow-hidden rounded-[var(--radius-sm)] border border-[var(--color-border)]">
-                  <div className="hidden bg-[var(--color-surface-2)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[var(--letter-spacing-wider)] text-[var(--color-muted)] md:grid md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_minmax(0,1.5fr)_148px] md:gap-2">
-                    <span>Number</span>
-                    <span>Network</span>
-                    <span>Bundle</span>
-                    <span>Unit price</span>
-                    <span>Status</span>
-                    <span className="text-right">Actions</span>
+                  <div
+                    className={cn(
+                      'hidden bg-[var(--color-surface-2)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[var(--letter-spacing-wider)] text-[var(--color-muted)] md:grid md:gap-2',
+                      isAirtime
+                        ? 'md:grid-cols-[minmax(0,1.15fr)_84px_108px_minmax(0,1.6fr)_148px]'
+                        : 'md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_minmax(0,1.5fr)_148px]',
+                    )}
+                  >
+                    {isAirtime ? (
+                      <>
+                        <span>Number</span>
+                        <span>Network</span>
+                        <span>Amount</span>
+                        <span>Status</span>
+                        <span className="text-right">Actions</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Number</span>
+                        <span>Network</span>
+                        <span>Bundle</span>
+                        <span>Unit price</span>
+                        <span>Status</span>
+                        <span className="text-right">Actions</span>
+                      </>
+                    )}
                   </div>
                   <ul className="divide-y divide-[var(--color-border)]" role="list">
                     {pagedRows.map((row) => (
                       <PreviewRow
                         key={row.id}
+                        service={service}
                         row={row}
                         editing={editingId === row.id}
                         onEdit={() => setEditingId(row.id)}
@@ -1314,17 +1429,36 @@ export function BulkDataClient() {
                 </p>
               ) : (
                 <div className="overflow-hidden rounded-[var(--radius-sm)] border border-[var(--color-border)]">
-                  <div className="hidden bg-[var(--color-surface-2)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[var(--letter-spacing-wider)] text-[var(--color-muted)] md:grid md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_100px_minmax(0,1.7fr)] md:gap-2">
-                    <span>Number</span>
-                    <span>Network</span>
-                    <span>Bundle</span>
-                    <span>Unit price</span>
-                    <span>Outcome</span>
-                    <span>Details</span>
+                  <div
+                    className={cn(
+                      'hidden bg-[var(--color-surface-2)] px-3 py-2 text-[11px] font-semibold uppercase tracking-[var(--letter-spacing-wider)] text-[var(--color-muted)] md:grid md:gap-2',
+                      isAirtime
+                        ? 'md:grid-cols-[minmax(0,1.15fr)_84px_108px_100px_minmax(0,1.7fr)]'
+                        : 'md:grid-cols-[minmax(0,1.15fr)_84px_92px_100px_100px_minmax(0,1.7fr)]',
+                    )}
+                  >
+                    {isAirtime ? (
+                      <>
+                        <span>Number</span>
+                        <span>Network</span>
+                        <span>Amount</span>
+                        <span>Outcome</span>
+                        <span>Details</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Number</span>
+                        <span>Network</span>
+                        <span>Bundle</span>
+                        <span>Unit price</span>
+                        <span>Outcome</span>
+                        <span>Details</span>
+                      </>
+                    )}
                   </div>
                   <ul className="divide-y divide-[var(--color-border)]" role="list">
                     {pagedResultEntries.map(({ row, result }) => (
-                      <ResultRow key={row.id} row={row} result={result} />
+                      <ResultRow key={row.id} service={service} row={row} result={result} />
                     ))}
                   </ul>
                 </div>

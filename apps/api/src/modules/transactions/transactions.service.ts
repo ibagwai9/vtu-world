@@ -71,15 +71,17 @@ export class TransactionsService {
   }
 
   /**
-   * Recent pending data orders for this user.
-   * The bulk upload page uses this to mark rows that already have the same
-   * bundle pending, so a batch never submits the same order twice.
+   * Recent pending data or airtime orders for this user.
+   * The bulk upload view uses this to mark rows that already have the same
+   * bundle or amount pending, so a batch never submits the same order twice.
    */
-  async findPendingData(userId: string) {
+  async findPending(userId: string, serviceType?: string) {
+    const isAirtime = serviceType?.toLowerCase() === 'airtime';
+    const service = isAirtime ? 'AIRTIME' : 'DATA';
     const items = await this.prisma.transaction.findMany({
       where: {
         userId,
-        serviceType: 'DATA',
+        serviceType: service,
         status: { in: ['INITIATED', 'WALLET_DEBITED', 'PROVIDER_PENDING', 'RECONCILING'] },
       },
       take: 500,
@@ -88,6 +90,8 @@ export class TransactionsService {
         id: true,
         recipient: true,
         network: true,
+        serviceType: true,
+        amountKobo: true,
         status: true,
         createdAt: true,
         idempotencyKey: true,
@@ -103,6 +107,8 @@ export class TransactionsService {
         network: t.network,
         planId: stringField(meta?.planId),
         productName: stringField(meta?.productName),
+        amountKobo: Number(t.amountKobo),
+        serviceType: t.serviceType,
         status: t.status,
         batchId: batchIdFromKey(t.idempotencyKey),
         createdAt: t.createdAt.toISOString(),

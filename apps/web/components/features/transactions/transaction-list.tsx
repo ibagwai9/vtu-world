@@ -144,7 +144,7 @@ export function TransactionList() {
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pt-2 pb-1">
                   <span className="inline-flex items-center gap-1.5 text-[var(--font-size-xs)] font-semibold text-[var(--color-primary)]">
                     <Layers size={14} aria-hidden="true" />
-                    Bulk data batch
+                    Bulk {group.items[0]?.serviceType?.toLowerCase() === 'airtime' ? 'airtime' : 'data'} batch
                   </span>
                   <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
                     {group.items.length} {group.items.length === 1 ? 'order' : 'orders'} ·{' '}

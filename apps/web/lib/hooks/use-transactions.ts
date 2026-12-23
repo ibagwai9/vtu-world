@@ -9,7 +9,20 @@
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import type { TransactionSummary, TransactionDetail, PendingDataTransaction, ServiceType } from '@vtu/shared-types';
+import type { TransactionSummary, TransactionDetail, ServiceType, TransactionStatus } from '@vtu/shared-types';
+
+export interface PendingTransaction {
+  id: string;
+  recipient: string;
+  network: string | null;
+  planId: string | null;
+  productName: string | null;
+  amountKobo: number;
+  serviceType: ServiceType;
+  status: TransactionStatus;
+  batchId: string | null;
+  createdAt: string;
+}
 
 // ── Query keys ────────────────────────────────────────────────────────────────
 
@@ -18,19 +31,21 @@ export const txKeys = {
   list: (filter?: { serviceType?: ServiceType }) =>
     [...txKeys.all, 'list', filter] as const,
   detail: (id: string) => [...txKeys.all, 'detail', id] as const,
-  pendingData: () => [...txKeys.all, 'pending-data'] as const,
+  pending: (service: 'data' | 'airtime') => [...txKeys.all, 'pending', service] as const,
 };
 
-// ── usePendingDataTransactions ────────────────────────────────────────────────
-export function usePendingDataTransactions() {
+// ── usePendingTransactions ────────────────────────────────────────────────────
+export function usePendingDataTransactions(service: 'data' | 'airtime' = 'data') {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
-  return useQuery<PendingDataTransaction[], Error>({
-    queryKey: txKeys.pendingData(),
+  return useQuery<PendingTransaction[], Error>({
+    queryKey: txKeys.pending(service),
     queryFn: async () => {
-      const res = await apiClient.get<PendingDataTransaction[]>('/transactions/pending-data');
+      const res = await apiClient.get<PendingTransaction[]>(
+        `/transactions/pending?serviceType=${service}`,
+      );
       if (res.error || !res.data) {
-        throw new Error(res.error?.message ?? 'Failed to load pending data orders');
+        throw new Error(res.error?.message ?? 'Failed to load pending orders');
       }
       return res.data;
     },

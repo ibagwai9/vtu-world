@@ -1,10 +1,13 @@
 /**
- * Bulk mobile data helpers: network prefixes, number cleaning, bundle pricing
- * and row validation. Keep the prefix table here so it is easy to update.
+ * Bulk purchase helpers for data and airtime: network prefixes, number
+ * cleaning, bundle pricing, airtime amounts and row validation.
+ * Keep the prefix table here so it is easy to update.
  */
 
 export const NETWORKS = ['MTN', 'Airtel', 'Glo', '9mobile'] as const;
 export type NetworkName = (typeof NETWORKS)[number];
+
+export type BulkService = 'data' | 'airtime';
 
 export const NETWORK_PREFIXES: Record<NetworkName, readonly string[]> = {
   MTN: [
@@ -20,6 +23,8 @@ export const NETWORK_PREFIXES: Record<NetworkName, readonly string[]> = {
 };
 
 export const MAX_BULK_ROWS = 1000;
+export const MIN_AIRTIME_KOBO = 50_00;
+export const MAX_AIRTIME_KOBO = 50_000_00;
 
 /** Prefixes sorted longest first so 5-digit prefixes win over 4-digit ones. */
 const SORTED_PREFIXES: { prefix: string; network: NetworkName }[] = NETWORKS.flatMap(
@@ -35,13 +40,17 @@ export type BulkRowReason =
   | 'missing number'
   | 'duplicate number in file'
   | 'bundle not available on this network'
-  | 'phone already has the same bundle pending';
+  | 'phone already has the same bundle pending'
+  | 'missing amount'
+  | 'invalid amount'
+  | 'phone already has the same amount pending';
 
 export interface RawBulkRow {
   id: string;
   sourceRow: number;
   phone: string;
   bundle: string;
+  amount: string;
   network: string;
 }
 
@@ -60,6 +69,7 @@ export interface PendingOrder {
   recipient: string;
   planId: string | null;
   productName: string | null;
+  amountKobo?: number | null;
 }
 
 export interface BulkRow {
@@ -67,18 +77,21 @@ export interface BulkRow {
   sourceRow: number;
   rawPhone: string;
   rawBundle: string;
+  rawAmount: string;
   rawNetwork: string;
   /** Normalised number in 0XXXXXXXXXX form, or empty when missing. */
   phone: string;
   network: NetworkName | null;
-  /** Bundle label shown in the preview. */
+  /** Bundle label shown in the preview (data only). */
   bundle: string;
   status: BulkRowStatus;
   reason: BulkRowReason;
   note?: string;
   planId?: string;
   planName?: string;
+  /** Price for data, amount for airtime — both in kobo. */
   unitPriceKobo?: number;
+  amountKobo?: number;
   sizeMb?: number;
 }
 
@@ -89,6 +102,12 @@ export interface PlanLike {
   priceKobo: number;
   validity: string | null;
   network: string | null;
+}
+
+export interface ValidateBulkOptions {
+  service?: BulkService;
+  /** Amount in kobo used for airtime rows that have a blank amount. */
+  defaultAirtimeKobo?: number | null;
 }
 
 export function normalizeNetwork(value: string): NetworkName | null {
@@ -135,6 +154,15 @@ export function parseBundleMb(value: string): number | null {
   const mb = unit.startsWith('G') ? amount * 1024 : amount;
   const rounded = Math.round(mb);
   return rounded > 0 ? rounded : null;
+}
+
+/** Parse an airtime amount in naira, accepting commas, spaces and ₦. */
+export function parseNairaAmount(value: string): number | null {
+  const cleaned = String(value ?? '').replace(/[₦,\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  const amount = Number(cleaned);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return Math.round(amount * 100) / 100;
 }
 
 function parsePlanBundle(planName: string): { sizeMb: number; label: string } | null {
@@ -207,12 +235,18 @@ export function initialDefaultBundles(plans: PlansByNetwork): Partial<Record<Net
   return defaults;
 }
 
+function joinNotes(baseNote: string | undefined, extra: string): string {
+  return baseNote ? `${baseNote} ${extra}` : extra;
+}
+
 export function validateBulkRows(
   rawRows: RawBulkRow[],
   plans: PlansByNetwork,
   defaults: Partial<Record<NetworkName, string>>,
   pendingOrders: PendingOrder[],
+  options?: ValidateBulkOptions,
 ): BulkRow[] {
+  const service: BulkService = options?.service ?? 'data';
   const seen = new Set<string>();
 
   return rawRows.map((raw) => {
@@ -221,10 +255,11 @@ export function validateBulkRows(
       sourceRow: raw.sourceRow,
       rawPhone: raw.phone,
       rawBundle: raw.bundle,
+      rawAmount: raw.amount,
       rawNetwork: raw.network,
       phone: '',
       network: null,
-      bundle: raw.bundle.trim().toUpperCase(),
+      bundle: service === 'data' ? raw.bundle.trim().toUpperCase() : '',
       status: 'error',
       reason: 'missing number',
     };
@@ -257,30 +292,91 @@ export function validateBulkRows(
     }
 
     base.network = detected;
-    const notes: string[] = [];
+    let note: string | undefined;
     if (networkColumn) {
       if (forced && forced !== detected) {
-        notes.push(
-          `Network column says ${forced}; prefix is ${detected}. Using ${detected} — the number may be ported.`,
-        );
+        note = `Network column says ${forced}; prefix is ${detected}. Using ${detected} — the number may be ported.`;
       } else if (!forced) {
-        notes.push(`Network "${networkColumn}" is not recognised. Using ${detected}.`);
+        note = `Network "${networkColumn}" is not recognised. Using ${detected}.`;
       }
     }
-    if (notes.length) base.note = notes.join(' ');
+    if (note) base.note = note;
 
     if (seen.has(normalized)) {
       return { ...base, status: 'error', reason: 'duplicate number in file' };
     }
     seen.add(normalized);
 
-    const options = plans[detected] ?? [];
+    // ── Airtime ───────────────────────────────────────────────────────────────
+    if (service === 'airtime') {
+      const suppliedAmount = raw.amount.trim();
+      let amountKobo: number | null = null;
+
+      if (suppliedAmount) {
+        const naira = parseNairaAmount(suppliedAmount);
+        if (naira === null) {
+          return {
+            ...base,
+            status: 'error',
+            reason: 'invalid amount',
+            note: joinNotes(base.note, 'Enter an amount between ₦50 and ₦50,000.'),
+          };
+        }
+        amountKobo = Math.round(naira * 100);
+      } else if (
+        typeof options?.defaultAirtimeKobo === 'number' &&
+        options.defaultAirtimeKobo > 0
+      ) {
+        amountKobo = Math.round(options.defaultAirtimeKobo);
+      }
+
+      if (amountKobo === null) {
+        return {
+          ...base,
+          status: 'error',
+          reason: 'missing amount',
+          note: joinNotes(base.note, 'Enter an amount or set a default amount.'),
+        };
+      }
+
+      if (amountKobo < MIN_AIRTIME_KOBO || amountKobo > MAX_AIRTIME_KOBO) {
+        return {
+          ...base,
+          status: 'error',
+          reason: 'invalid amount',
+          note: joinNotes(base.note, 'Enter an amount between ₦50 and ₦50,000.'),
+        };
+      }
+
+      base.amountKobo = amountKobo;
+      base.unitPriceKobo = amountKobo;
+
+      const matchedPending = pendingOrders.some(
+        (order) =>
+          order.recipient === normalized &&
+          typeof order.amountKobo === 'number' &&
+          order.amountKobo === amountKobo,
+      );
+      if (matchedPending) {
+        return {
+          ...base,
+          status: 'warning',
+          reason: 'phone already has the same amount pending',
+          note: joinNotes(base.note, 'A previous airtime order for this amount is still processing.'),
+        };
+      }
+
+      return { ...base, status: 'ok', reason: 'ok' };
+    }
+
+    // ── Data ──────────────────────────────────────────────────────────────────
+    const planOptions = plans[detected] ?? [];
     const suppliedBundle = raw.bundle.trim();
     let chosen: BundleOption | undefined;
 
     if (suppliedBundle) {
       const mb = parseBundleMb(suppliedBundle);
-      if (mb !== null) chosen = options.find((option) => option.sizeMb === mb);
+      if (mb !== null) chosen = planOptions.find((option) => option.sizeMb === mb);
       if (!chosen) {
         return {
           ...base,
@@ -294,16 +390,14 @@ export function validateBulkRows(
       base.bundle = defaultLabel;
       if (defaultLabel) {
         const mb = parseBundleMb(defaultLabel);
-        if (mb !== null) chosen = options.find((option) => option.sizeMb === mb);
+        if (mb !== null) chosen = planOptions.find((option) => option.sizeMb === mb);
       }
       if (!chosen) {
         return {
           ...base,
           status: 'error',
           reason: 'bundle not available on this network',
-          note: base.note
-            ? `${base.note} Pick a default bundle for this network.`
-            : 'Pick a default bundle for this network.',
+          note: joinNotes(base.note, 'Pick a default bundle for this network.'),
         };
       }
     }
@@ -321,12 +415,11 @@ export function validateBulkRows(
           (!order.planId && order.productName === chosen.planName)),
     );
     if (matchedPending) {
-      const pendingNote = 'A previous order for this bundle is still processing.';
       return {
         ...base,
         status: 'warning',
         reason: 'phone already has the same bundle pending',
-        note: base.note ? `${base.note} ${pendingNote}` : pendingNote,
+        note: joinNotes(base.note, 'A previous order for this bundle is still processing.'),
       };
     }
 

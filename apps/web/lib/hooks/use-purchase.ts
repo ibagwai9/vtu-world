@@ -27,7 +27,7 @@ export const purchaseKeys = {
 
 // ── useAllDataPlans ──────────────────────────────────────────────────────────
 // One request for all networks — used by bulk upload to price mixed files.
-export function useAllDataPlans() {
+export function useAllDataPlans(enabled = true) {
   return useQuery<ProductSummary[], Error>({
     queryKey: purchaseKeys.allDataPlans(),
     queryFn: async () => {
@@ -37,6 +37,7 @@ export function useAllDataPlans() {
       }
       return res.data;
     },
+    enabled,
     staleTime: 5 * 60_000, // plans rarely change
   });
 }
