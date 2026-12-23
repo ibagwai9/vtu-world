@@ -21,15 +21,15 @@ const manrope = Manrope({
 
 export const metadata: Metadata = {
   title: {
-    default: 'VTU Platform',
-    template: '%s | VTU Platform',
+    default: 'ZenVTU — Airtime, data and bills in one wallet',
+    template: '%s | ZenVTU',
   },
-  description: 'Buy airtime, data, pay bills instantly',
+  description: 'Buy airtime, data, pay electricity and cable TV bills instantly with ZenVTU.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'VTU Platform',
+    title: 'ZenVTU',
   },
 };
 

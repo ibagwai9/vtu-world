@@ -1,6 +1,6 @@
 {
-  "name": "VTU Platform",
-  "short_name": "VTUPay",
+  "name": "ZenVTU",
+  "short_name": "ZenVTU",
   "description": "Buy airtime, data, pay bills instantly",
   "start_url": "/",
   "display": "standalone",

@@ -40,7 +40,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
       <div className="flex flex-1 flex-col">
         {/* Mobile header */}
         <header className="flex items-center justify-center py-8 lg:hidden">
-          <Link href="/" aria-label="VTU Platform home">
+          <Link href="/" aria-label="ZenVTU home">
             <Logo size="md" />
           </Link>
         </header>
@@ -58,7 +58,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
         {/* Footer */}
         <footer className="py-6 text-center">
           <p className="text-xs text-[var(--color-muted)]">
-            © {new Date().getFullYear()} VTU Platform. All rights reserved.
+            © {new Date().getFullYear()} ZenVTU. All rights reserved.
           </p>
         </footer>
       </div>

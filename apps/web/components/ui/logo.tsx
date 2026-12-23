@@ -1,5 +1,5 @@
 /**
- * Logo — VTU Platform brand mark + wordmark
+ * Logo — ZenVTU brand mark + wordmark
  *
  * Usage:
  *   <Logo />                  → icon + wordmark, default size
@@ -77,7 +77,7 @@ export function Logo({ iconOnly = false, onDark = false, size = 'md', className 
             color: onDark ? '#ffffff' : 'var(--color-text)',
           }}
         >
-          VTU<span style={{ color: 'var(--color-primary)', opacity: onDark ? 0.85 : 1 }}>Pay</span>
+          Zen<span style={{ color: 'var(--color-primary)', opacity: onDark ? 0.85 : 1 }}>VTU</span>
         </span>
       )}
     </div>
