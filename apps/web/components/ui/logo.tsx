@@ -32,31 +32,16 @@ export function Logo({ iconOnly = false, onDark = false, size = 'md', className 
 
   return (
     <div className={cn('flex items-center gap-2.5', className)}>
-      {/* Icon mark */}
-      <svg
+      {/* Icon mark — exact brand image, do not redraw */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/brand/zenvtu-mark.png"
+        alt=""
         width={iconSize}
         height={iconSize}
-        viewBox="0 0 40 40"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
-        style={{ flexShrink: 0 }}
-      >
-        {/* Green circle background */}
-        <circle cx="20" cy="20" r="20" fill="var(--color-primary)" />
-
-        {/* Stylised "Z" mark */}
-        <path
-          d="M11.5 12.5 H28.5 L11.5 27.5 H28.5"
-          stroke="white"
-          strokeWidth="3.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-        {/* Accent dot on the Z */}
-        <circle cx="20" cy="20" r="1.6" fill="var(--color-accent)" />
-      </svg>
+        style={{ flexShrink: 0, display: 'block' }}
+      />
 
       {/* Wordmark */}
       {!iconOnly && (
