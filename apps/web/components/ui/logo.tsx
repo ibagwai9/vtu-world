@@ -42,30 +42,20 @@ export function Logo({ iconOnly = false, onDark = false, size = 'md', className 
         aria-hidden="true"
         style={{ flexShrink: 0 }}
       >
-        {/* Rounded square background */}
-        <rect width="40" height="40" rx="10" fill="var(--color-primary)" />
+        {/* Green circle background */}
+        <circle cx="20" cy="20" r="20" fill="var(--color-primary)" />
 
-        {/* Lightning bolt / VTU mark — stylised "V" with upward zap tail */}
-        {/* Left arm of V */}
+        {/* Stylised "Z" mark */}
         <path
-          d="M10 11 L19 29 L20 26"
+          d="M11.5 12.5 H28.5 L11.5 27.5 H28.5"
           stroke="white"
-          strokeWidth="3.2"
+          strokeWidth="3.6"
           strokeLinecap="round"
           strokeLinejoin="round"
           fill="none"
         />
-        {/* Right arm of V */}
-        <path
-          d="M30 11 L21 29 L20 26"
-          stroke="white"
-          strokeWidth="3.2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          fill="none"
-        />
-        {/* Accent dot under the V */}
-        <circle cx="20" cy="32" r="1.8" fill="var(--color-accent)" />
+        {/* Accent dot on the Z */}
+        <circle cx="20" cy="20" r="1.6" fill="var(--color-accent)" />
       </svg>
 
       {/* Wordmark */}
@@ -77,7 +67,7 @@ export function Logo({ iconOnly = false, onDark = false, size = 'md', className 
             color: onDark ? '#ffffff' : 'var(--color-text)',
           }}
         >
-          Zen<span style={{ color: 'var(--color-primary)', opacity: onDark ? 0.85 : 1 }}>VTU</span>
+          ZenVTU
         </span>
       )}
     </div>

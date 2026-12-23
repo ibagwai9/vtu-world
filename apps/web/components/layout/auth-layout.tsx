@@ -25,13 +25,13 @@ export function AuthLayout({ children }: AuthLayoutProps) {
       >
         <div className="max-w-sm text-center">
           <div className="mb-8 flex justify-center">
-            <Logo size="xl" onDark iconOnly />
+            <Logo size="xl" onDark />
           </div>
           <h2 className="font-display text-3xl font-bold text-white mb-4">
-            Nigeria&apos;s fastest VTU platform
+            Airtime, data and bills in one wallet
           </h2>
           <p className="text-white/70 text-base leading-relaxed">
-            Airtime, data, electricity, cable TV and more — top up in seconds, any time.
+            Top up in seconds, any time. Powered by Elite Edutech Systems.
           </p>
         </div>
       </div>
@@ -58,7 +58,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
         {/* Footer */}
         <footer className="py-6 text-center">
           <p className="text-xs text-[var(--color-muted)]">
-            © {new Date().getFullYear()} ZenVTU. All rights reserved.
+            © {new Date().getFullYear()} ZenVTU. Powered by Elite Edutech Systems.
           </p>
         </footer>
       </div>
