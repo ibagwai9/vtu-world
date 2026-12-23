@@ -34,7 +34,10 @@ export class OtpService {
     if (process.env.NODE_ENV !== 'production') {
       this.logger.log(`OTP for ${phone} (${purpose}): ${code}`);
     } else {
-      await this.sendSms(phone, `Your ZenVTU code: ${code}. Valid for 5 minutes.`);
+      await this.sendSms(
+        phone,
+        `Your ZenVTU code: ${code}. Valid for 5 minutes. Powered by Elite Edutech Systems.`,
+      );
     }
   }
 
