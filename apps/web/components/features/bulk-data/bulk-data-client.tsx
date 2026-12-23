@@ -16,6 +16,7 @@ import {
   Pencil,
   Trash2,
   UploadCloud,
+  Users,
   XCircle,
 } from 'lucide-react';
 
@@ -37,6 +38,7 @@ import {
   MIN_AIRTIME_KOBO,
   NETWORKS,
   buildPlansByNetwork,
+  cleanPhone,
   initialDefaultBundles,
   parseNairaAmount,
   summarizeBulkRows,
@@ -61,6 +63,65 @@ const PAGE_SIZE = 20;
 
 const selectClass =
   'h-11 w-full min-w-0 rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[var(--font-size-sm)] text-[var(--color-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+
+interface ContactInfo {
+  tel?: string[];
+  name?: string[];
+}
+
+interface ContactsManager {
+  select(properties: string[], options?: { multiple?: boolean }): Promise<ContactInfo[]>;
+}
+
+type NavigatorWithContacts = Navigator & { contacts?: ContactsManager };
+
+function parsePastedRows(text: string, service: BulkService): RawBulkRow[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const collected: { phone: string; bundle: string; amount: string; network: string }[] = [];
+
+  const isPhoneToken = (token: string) => cleanPhone(token).normalized.length === 11;
+
+  for (const line of lines) {
+    const parts = line
+      .split(/[,\t;]+/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!parts.length) continue;
+
+    const splitAsNumbers = parts.length > 1 && parts.every((part) => isPhoneToken(part));
+    if (splitAsNumbers) {
+      for (const phone of parts) {
+        collected.push({ phone, bundle: '', amount: '', network: '' });
+      }
+      continue;
+    }
+
+    const [phone = '', second = '', third = ''] = parts;
+    collected.push(
+      service === 'airtime'
+        ? { phone, bundle: '', amount: second, network: third }
+        : { phone, bundle: second, amount: '', network: third },
+    );
+  }
+
+  if (!collected.length) {
+    throw new Error('Paste at least one phone number.');
+  }
+  if (collected.length > MAX_BULK_ROWS) {
+    throw new Error(
+      `Pasted ${collected.length.toLocaleString()} rows. The limit is ${MAX_BULK_ROWS.toLocaleString()} rows per batch.`,
+    );
+  }
+
+  return collected.map((row, index) => ({
+    id: safeUuid(),
+    sourceRow: index + 1,
+    ...row,
+  }));
+}
 
 type NetworkFilter = 'all' | NetworkName | 'Unknown';
 type StatusFilter = 'all' | BulkRowStatus;
@@ -406,6 +467,9 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
   const [templateBusy, setTemplateBusy] = React.useState(false);
   const [reportBusy, setReportBusy] = React.useState(false);
   const [resultsBusy, setResultsBusy] = React.useState(false);
+  const [contactsBusy, setContactsBusy] = React.useState(false);
+  const [pasteOpen, setPasteOpen] = React.useState(false);
+  const [pasteText, setPasteText] = React.useState('');
 
   const [defaults, setDefaults] = React.useState<Partial<Record<NetworkName, string>>>({});
   const [defaultAirtimeInput, setDefaultAirtimeInput] = React.useState('100');
@@ -573,33 +637,98 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
     }
   }
 
+  function applyRows(parsed: RawBulkRow[], label: string) {
+    setRawRows(parsed);
+    setFileName(label);
+    setNetworkFilter('all');
+    setStatusFilter('all');
+    setPage(1);
+    setEditingId(null);
+    setPhase('preview');
+    setBatchRows([]);
+    setResults({});
+    setBatchId(null);
+    setIsDryRun(false);
+    setProgress({ done: 0, total: 0 });
+    setResultFilter('all');
+    setResultPage(1);
+    setPinOpen(false);
+  }
+
   async function handleFile(file: File | null | undefined) {
     if (!file) return;
     setFileError(null);
     setFileBusy(true);
     try {
       const parsed = await parseBulkFile(file, service);
-      setRawRows(parsed);
-      setFileName(file.name);
-      setNetworkFilter('all');
-      setStatusFilter('all');
-      setPage(1);
-      setEditingId(null);
-      setPhase('preview');
-      setBatchRows([]);
-      setResults({});
-      setBatchId(null);
-      setIsDryRun(false);
-      setProgress({ done: 0, total: 0 });
-      setResultFilter('all');
-      setResultPage(1);
-      setPinOpen(false);
+      applyRows(parsed, file.name);
     } catch (error) {
       setRawRows([]);
       setFileName(file.name);
       setFileError(error instanceof Error ? error.message : 'Could not read this file.');
     } finally {
       setFileBusy(false);
+    }
+  }
+
+  async function handleContacts() {
+    setFileError(null);
+    const manager =
+      typeof navigator !== 'undefined'
+        ? (navigator as NavigatorWithContacts).contacts
+        : undefined;
+    if (!manager || typeof manager.select !== 'function') {
+      setFileError(
+        'This browser cannot open contacts directly. Paste numbers below or upload a file instead.',
+      );
+      setPasteOpen(true);
+      return;
+    }
+
+    setContactsBusy(true);
+    try {
+      const selected = await manager.select(['tel'], { multiple: true });
+      const numbers: string[] = [];
+      for (const contact of selected) {
+        for (const tel of contact.tel ?? []) {
+          const value = String(tel ?? '').trim();
+          if (value) numbers.push(value);
+        }
+      }
+      if (!numbers.length) return;
+      if (numbers.length > MAX_BULK_ROWS) {
+        setFileError(
+          `Selected ${numbers.length.toLocaleString()} numbers. The limit is ${MAX_BULK_ROWS.toLocaleString()} rows per batch.`,
+        );
+        return;
+      }
+      const parsed: RawBulkRow[] = numbers.map((phone, index) => ({
+        id: safeUuid(),
+        sourceRow: index + 1,
+        phone,
+        bundle: '',
+        amount: '',
+        network: '',
+      }));
+      applyRows(parsed, 'Contacts');
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      setFileError('Could not read contacts. Paste numbers below or upload a file instead.');
+      setPasteOpen(true);
+    } finally {
+      setContactsBusy(false);
+    }
+  }
+
+  function handlePaste() {
+    setFileError(null);
+    try {
+      const parsed = parsePastedRows(pasteText, service);
+      applyRows(parsed, 'Pasted numbers');
+      setPasteOpen(false);
+      setPasteText('');
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : 'Could not read the pasted numbers.');
     }
   }
 
@@ -876,6 +1005,76 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
               >
                 <UploadCloud size={16} aria-hidden="true" /> Choose file
               </Button>
+            </div>
+          )}
+
+          {phase === 'preview' && (
+            <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  className="w-full"
+                  onClick={() => void handleContacts()}
+                  loading={contactsBusy}
+                >
+                  <Users size={16} aria-hidden="true" /> Select from contacts
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  className="w-full"
+                  onClick={() => setPasteOpen((open) => !open)}
+                  aria-expanded={pasteOpen}
+                >
+                  {pasteOpen ? 'Hide paste box' : 'Paste numbers'}
+                </Button>
+              </div>
+              <p className="text-xs text-[var(--color-muted)]">
+                On a phone, pick many numbers from contacts at once, or paste a list. Blank{' '}
+                {isAirtime ? 'amounts' : 'bundles'} use the default below.
+              </p>
+
+              {pasteOpen && (
+                <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
+                  <label
+                    htmlFor="bulk-paste"
+                    className="text-sm font-medium text-[var(--color-text)]"
+                  >
+                    Paste phone numbers
+                  </label>
+                  <p className="text-xs text-[var(--color-muted)]">
+                    One number per line, or comma-separated. Optional second column:{' '}
+                    {isAirtime ? 'amount' : 'bundle'}, then network. Up to{' '}
+                    {MAX_BULK_ROWS.toLocaleString()} rows.
+                  </p>
+                  <textarea
+                    id="bulk-paste"
+                    rows={4}
+                    value={pasteText}
+                    onChange={(event) => setPasteText(event.target.value)}
+                    placeholder={
+                      isAirtime
+                        ? '08031234567, 100\n08021234567, 200'
+                        : '08031234567, 1GB\n08021234567, 2GB'
+                    }
+                    className="w-full min-w-0 rounded-[var(--radius-input)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-[var(--font-size-sm)] text-[var(--color-text)] placeholder:text-[var(--color-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)] focus-visible:outline-offset-2"
+                  />
+                  <div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={handlePaste}
+                      disabled={!pasteText.trim()}
+                    >
+                      Add numbers
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
