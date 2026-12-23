@@ -18,6 +18,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Share2,
+  Layers,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/ui/logo';
@@ -36,6 +37,7 @@ const NAV_SECTIONS = [
     items: [
       { label: 'Airtime', href: '/dashboard/airtime', icon: Smartphone },
       { label: 'Data', href: '/dashboard/data', icon: Wifi },
+      { label: 'Bulk Data', href: '/dashboard/bulk-data', icon: Layers },
       { label: 'Cable TV', href: '/dashboard/cable-tv', icon: Tv2 },
       { label: 'Electricity', href: '/dashboard/electricity', icon: Zap },
       { label: 'Education', href: '/education', icon: GraduationCap },

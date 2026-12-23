@@ -22,7 +22,24 @@ import type {
 
 export const purchaseKeys = {
   dataPlans: (network: string) => ['data-plans', network] as const,
+  allDataPlans: () => ['data-plans', 'all'] as const,
 };
+
+// ── useAllDataPlans ──────────────────────────────────────────────────────────
+// One request for all networks — used by bulk upload to price mixed files.
+export function useAllDataPlans() {
+  return useQuery<ProductSummary[], Error>({
+    queryKey: purchaseKeys.allDataPlans(),
+    queryFn: async () => {
+      const res = await apiClient.get<ProductSummary[]>('/data/plans');
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to load data plans');
+      }
+      return res.data;
+    },
+    staleTime: 5 * 60_000, // plans rarely change
+  });
+}
 
 // ── useDataPlans ──────────────────────────────────────────────────────────────
 

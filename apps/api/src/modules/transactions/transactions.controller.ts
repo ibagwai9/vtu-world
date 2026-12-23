@@ -22,6 +22,11 @@ export class TransactionsController {
     return this.txns.findMany(user.sub, { cursor, limit: Number(limit), serviceType, status });
   }
 
+  @Get('pending-data')
+  findPendingData(@CurrentUser() user: { sub: string }) {
+    return this.txns.findPendingData(user.sub);
+  }
+
   @Get(':id')
   findById(@CurrentUser() user: { sub: string }, @Param('id') id: string) {
     return this.txns.findById(user.sub, id);

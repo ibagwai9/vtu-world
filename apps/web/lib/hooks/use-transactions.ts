@@ -9,7 +9,7 @@
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/stores/auth.store';
-import type { TransactionSummary, TransactionDetail, ServiceType } from '@vtu/shared-types';
+import type { TransactionSummary, TransactionDetail, PendingDataTransaction, ServiceType } from '@vtu/shared-types';
 
 // ── Query keys ────────────────────────────────────────────────────────────────
 
@@ -18,7 +18,27 @@ export const txKeys = {
   list: (filter?: { serviceType?: ServiceType }) =>
     [...txKeys.all, 'list', filter] as const,
   detail: (id: string) => [...txKeys.all, 'detail', id] as const,
+  pendingData: () => [...txKeys.all, 'pending-data'] as const,
 };
+
+// ── usePendingDataTransactions ────────────────────────────────────────────────
+export function usePendingDataTransactions() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  return useQuery<PendingDataTransaction[], Error>({
+    queryKey: txKeys.pendingData(),
+    queryFn: async () => {
+      const res = await apiClient.get<PendingDataTransaction[]>('/transactions/pending-data');
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to load pending data orders');
+      }
+      return res.data;
+    },
+    enabled: isAuthenticated,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+  });
+}
 
 // ── useTransactions ───────────────────────────────────────────────────────────
 

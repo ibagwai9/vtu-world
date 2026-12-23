@@ -1,6 +1,22 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 
+/** Bulk orders encode the batch id at the front of the idempotency key: bulk_<batchId>_<rowId>. */
+function batchIdFromKey(key: string | null | undefined): string | null {
+  if (!key) return null;
+  const match = /^bulk_([A-Za-z0-9-]+)_/.exec(key);
+  return match?.[1] ?? null;
+}
+
+function metadataObject(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function stringField(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
 @Injectable()
 export class TransactionsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -29,6 +45,8 @@ export class TransactionsService {
         recipient: true,
         network: true,
         createdAt: true,
+        idempotencyKey: true,
+        metadata: true,
       },
     });
 
@@ -36,14 +54,60 @@ export class TransactionsService {
     const page = hasMore ? items.slice(0, limit) : items;
 
     return {
-      items: page.map((t) => ({
-        ...t,
-        amountKobo: Number(t.amountKobo),
-        createdAt: t.createdAt.toISOString(),
-      })),
+      items: page.map(({ idempotencyKey, metadata, ...t }) => {
+        const meta = metadataObject(metadata);
+        return {
+          ...t,
+          amountKobo: Number(t.amountKobo),
+          createdAt: t.createdAt.toISOString(),
+          batchId: batchIdFromKey(idempotencyKey),
+          planId: stringField(meta?.planId),
+          productName: stringField(meta?.productName),
+        };
+      }),
       nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
       hasMore,
     };
+  }
+
+  /**
+   * Recent pending data orders for this user.
+   * The bulk upload page uses this to mark rows that already have the same
+   * bundle pending, so a batch never submits the same order twice.
+   */
+  async findPendingData(userId: string) {
+    const items = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        serviceType: 'DATA',
+        status: { in: ['INITIATED', 'WALLET_DEBITED', 'PROVIDER_PENDING', 'RECONCILING'] },
+      },
+      take: 500,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        recipient: true,
+        network: true,
+        status: true,
+        createdAt: true,
+        idempotencyKey: true,
+        metadata: true,
+      },
+    });
+
+    return items.map((t) => {
+      const meta = metadataObject(t.metadata);
+      return {
+        id: t.id,
+        recipient: t.recipient,
+        network: t.network,
+        planId: stringField(meta?.planId),
+        productName: stringField(meta?.productName),
+        status: t.status,
+        batchId: batchIdFromKey(t.idempotencyKey),
+        createdAt: t.createdAt.toISOString(),
+      };
+    });
   }
 
   async findById(userId: string, id: string) {

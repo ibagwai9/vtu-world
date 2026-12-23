@@ -293,6 +293,22 @@ export interface TransactionSummary {
   recipient: string;
   network: string | null;
   createdAt: string;
+  /** Set for bulk data orders so history can group the batch. */
+  batchId?: string | null;
+  planId?: string | null;
+  productName?: string | null;
+}
+
+/** Pending data order used by the bulk upload duplicate check. */
+export interface PendingDataTransaction {
+  id: string;
+  recipient: string;
+  network: string | null;
+  planId: string | null;
+  productName: string | null;
+  status: TransactionStatus;
+  batchId: string | null;
+  createdAt: string;
 }
 
 export interface TransactionDetail extends TransactionSummary {
@@ -318,6 +334,7 @@ export interface ProductSummary {
   validity: string | null;
   serviceType: ServiceType;
   network: string | null;
+  dataPlanCategory?: DataPlanCategory | null;
 }
 
 export interface Plan {

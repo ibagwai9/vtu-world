@@ -7,12 +7,38 @@
 'use client';
 
 import * as React from 'react';
+import { Layers } from 'lucide-react';
 
 import { SpinnerOverlay, Spinner } from '@/components/ui/spinner';
 import { TransactionRow } from './transaction-row';
 import { useTransactions } from '@/lib/hooks/use-transactions';
-import { cn } from '@/lib/utils';
-import type { ServiceType } from '@vtu/shared-types';
+import { cn, formatNaira } from '@/lib/utils';
+import type { ServiceType, TransactionSummary } from '@vtu/shared-types';
+
+interface TransactionGroup {
+  batchId: string | null;
+  items: TransactionSummary[];
+}
+
+/** Keep a bulk batch together under one group header in the history list. */
+function groupTransactions(items: TransactionSummary[]): TransactionGroup[] {
+  const groups: TransactionGroup[] = [];
+  const batchGroups = new Map<string, TransactionGroup>();
+  for (const tx of items) {
+    if (tx.batchId) {
+      let group = batchGroups.get(tx.batchId);
+      if (!group) {
+        group = { batchId: tx.batchId, items: [] };
+        batchGroups.set(tx.batchId, group);
+        groups.push(group);
+      }
+      group.items.push(tx);
+    } else {
+      groups.push({ batchId: null, items: [tx] });
+    }
+  }
+  return groups;
+}
 
 const FILTERS: { label: string; value: ServiceType | undefined }[] = [
   { label: 'All',         value: undefined },
@@ -37,6 +63,7 @@ export function TransactionList() {
   } = useTransactions(activeFilter ? { serviceType: activeFilter } : undefined);
 
   const items = data?.pages.flatMap((p) => p.items) ?? [];
+  const groups = React.useMemo(() => groupTransactions(items), [items]);
 
   // Intersection observer for infinite scroll
   React.useEffect(() => {
@@ -104,10 +131,34 @@ export function TransactionList() {
       )}
 
       {items.length > 0 && (
-        <ul className="divide-y divide-[var(--color-border)]" role="list">
-          {items.map((tx) => (
-            <li key={tx.id}>
-              <TransactionRow tx={tx} />
+        <ul className="flex flex-col" role="list">
+          {groups.map((group, index) => (
+            <li
+              key={group.batchId ?? group.items[0]?.id ?? index}
+              className={cn(
+                index > 0 && 'border-t border-[var(--color-border)]',
+                group.batchId && 'py-1',
+              )}
+            >
+              {group.batchId && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pt-2 pb-1">
+                  <span className="inline-flex items-center gap-1.5 text-[var(--font-size-xs)] font-semibold text-[var(--color-primary)]">
+                    <Layers size={14} aria-hidden="true" />
+                    Bulk data batch
+                  </span>
+                  <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                    {group.items.length} {group.items.length === 1 ? 'order' : 'orders'} ·{' '}
+                    {formatNaira(group.items.reduce((sum, tx) => sum + tx.amountKobo, 0))}
+                  </span>
+                </div>
+              )}
+              <ul className="divide-y divide-[var(--color-border)]" role="list">
+                {group.items.map((tx) => (
+                  <li key={tx.id}>
+                    <TransactionRow tx={tx} />
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>
