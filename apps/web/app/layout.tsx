@@ -4,6 +4,8 @@ import { ThemeProvider } from '@/components/providers/theme-provider';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { ToastProvider } from '@/components/providers/toast-provider';
+import { JsonLd } from '@/components/features/seo/json-ld';
+import { SITE_URL, organizationJsonLd, websiteJsonLd } from '@/lib/seo/site';
 import '@/styles/tokens.css';
 import '@/styles/globals.css';
 
@@ -20,16 +22,26 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  applicationName: 'ZenVTU',
   title: {
-    default: 'ZenVTU — Airtime, data and bills in one wallet',
+    default: 'Cheap Mobile Data, Airtime & Bills | ZenVTU',
     template: '%s | ZenVTU',
   },
-  description: 'Buy airtime, data, pay electricity and cable TV bills instantly with ZenVTU.',
+  description:
+    'Buy cheap mobile data and airtime for MTN, Airtel, Glo and 9mobile. Pay bills in naira from one ZenVTU wallet.',
   manifest: '/manifest.json',
+  icons: {
+    icon: '/brand/zenvtu-mark.png',
+    apple: '/apple-icon.png',
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
     title: 'ZenVTU',
+  },
+  formatDetection: {
+    telephone: false,
   },
 };
 
@@ -47,11 +59,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
-      lang="en"
+      lang="en-NG"
       className={`${inter.variable} ${manrope.variable}`}
       suppressHydrationWarning
     >
       <body>
+        <JsonLd data={organizationJsonLd} />
+        <JsonLd data={websiteJsonLd} />
         <ThemeProvider>
           <QueryProvider>
             <AuthProvider>

@@ -13,9 +13,10 @@ import { Menu, X } from 'lucide-react';
 import { Logo } from '@/components/ui/logo';
 
 const LINKS = [
-  { label: 'Services', href: '#services' },
+  { label: 'Data prices', href: '/data' },
+  { label: 'All prices', href: '/prices' },
+  { label: 'Airtime', href: '/airtime' },
   { label: 'How it works', href: '#how-it-works' },
-  { label: 'Why ZenVTU', href: '#why' },
   { label: 'FAQ', href: '#faq' },
 ];
 

@@ -34,10 +34,10 @@ const NAV_SECTIONS = [
   {
     label: 'Services',
     items: [
-      { label: 'Airtime', href: '/airtime', icon: Smartphone },
-      { label: 'Data', href: '/data', icon: Wifi },
-      { label: 'Cable TV', href: '/cable-tv', icon: Tv2 },
-      { label: 'Electricity', href: '/electricity', icon: Zap },
+      { label: 'Airtime', href: '/dashboard/airtime', icon: Smartphone },
+      { label: 'Data', href: '/dashboard/data', icon: Wifi },
+      { label: 'Cable TV', href: '/dashboard/cable-tv', icon: Tv2 },
+      { label: 'Electricity', href: '/dashboard/electricity', icon: Zap },
       { label: 'Education', href: '/education', icon: GraduationCap },
     ],
   },

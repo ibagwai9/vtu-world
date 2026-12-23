@@ -19,7 +19,7 @@ const NAV_ITEMS = [
   },
   {
     label: 'Services',
-    href: '/airtime',
+    href: '/dashboard/airtime',
     icon: Grid3x3,
     // Services tab opens a service selector sheet in the full implementation
   },

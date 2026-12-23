@@ -49,7 +49,7 @@ export function RecentTransactions() {
             <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
               No transactions yet
             </p>
-            <Link href="/airtime" className="text-[var(--font-size-sm)] text-[var(--color-primary)] hover:underline">
+            <Link href="/dashboard/airtime" className="text-[var(--font-size-sm)] text-[var(--color-primary)] hover:underline">
               Buy airtime to get started
             </Link>
           </div>

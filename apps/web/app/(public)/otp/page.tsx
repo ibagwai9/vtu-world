@@ -1,7 +1,13 @@
 import type { Metadata } from 'next';
 import { OtpForm } from '@/components/features/auth/otp-form';
+import { pageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = { title: 'Verify Phone' };
+export const metadata: Metadata = pageMetadata({
+  title: 'Verify Your Phone Number | ZenVTU',
+  description: 'Enter the 6-digit code sent to your phone to verify your ZenVTU account.',
+  path: '/otp',
+  noIndex: true,
+});
 
 export default function OtpPage() {
   return (

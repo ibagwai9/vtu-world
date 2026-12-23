@@ -1,7 +1,12 @@
 import type { Metadata } from 'next';
 import { LoginForm } from '@/components/features/auth/login-form';
+import { pageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = { title: 'Sign In' };
+export const metadata: Metadata = pageMetadata({
+  title: 'Sign In to Your ZenVTU Account',
+  description: 'Sign in to ZenVTU to buy cheap mobile data and airtime for MTN, Airtel, Glo and 9mobile.',
+  path: '/login',
+});
 
 export default function LoginPage() {
   return (

@@ -20,10 +20,10 @@ interface Action {
 }
 
 const ACTIONS: Action[] = [
-  { label: 'Airtime',      href: '/airtime',      icon: Phone,           color: 'var(--color-primary)' },
-  { label: 'Data',         href: '/data',          icon: Wifi,            color: 'var(--color-info)' },
-  { label: 'Cable TV',     href: '/cable-tv',      icon: Tv2,             color: 'var(--color-warning)' },
-  { label: 'Electricity',  href: '/electricity',   icon: Zap,             color: 'var(--color-accent)' },
+  { label: 'Airtime',      href: '/dashboard/airtime',      icon: Phone,           color: 'var(--color-primary)' },
+  { label: 'Data',         href: '/dashboard/data',          icon: Wifi,            color: 'var(--color-info)' },
+  { label: 'Cable TV',     href: '/dashboard/cable-tv',      icon: Tv2,             color: 'var(--color-warning)' },
+  { label: 'Electricity',  href: '/dashboard/electricity',   icon: Zap,             color: 'var(--color-accent)' },
   { label: 'Education',    href: '/education',     icon: GraduationCap,   color: 'var(--color-success)' },
   { label: 'Transactions', href: '/transactions',  icon: ArrowRightLeft,  color: 'var(--color-muted)' },
 ];

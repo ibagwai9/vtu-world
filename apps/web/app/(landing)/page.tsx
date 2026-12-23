@@ -18,12 +18,16 @@ import {
 } from 'lucide-react';
 import { LandingNav } from '@/components/features/landing/landing-nav';
 import { Logo } from '@/components/ui/logo';
+import { JsonLd } from '@/components/features/seo/json-ld';
+import { NETWORKS, formatNaira, getBundles, getCheapestBundle } from '@/lib/seo/catalog';
+import { faqJsonLd, pageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = {
-  title: 'Airtime, data and bills in one wallet',
+export const metadata: Metadata = pageMetadata({
+  title: 'Cheap Mobile Data, Airtime & Bills | ZenVTU',
   description:
-    'ZenVTU is one wallet for airtime, mobile data, electricity, cable TV and exam pins. Fund your wallet once and pay in a few taps, with a receipt for every naira.',
-};
+    'Buy cheap mobile data and airtime for MTN, Airtel, Glo and 9mobile. Pay bills in naira from one ZenVTU wallet, with a receipt for every payment.',
+  path: '/',
+});
 
 const SERVICES = [
   {
@@ -139,8 +143,14 @@ const FAQS = [
 ];
 
 export default function LandingPage() {
+  const networkPrices = NETWORKS.map((network) => ({
+    network,
+    cheapest: getCheapestBundle(getBundles(network.slug)),
+  }));
+
   return (
     <div className="flex min-h-screen flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
+      <JsonLd data={faqJsonLd(FAQS)} />
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[var(--z-toast)] focus:rounded-[var(--radius-button)] focus:bg-[var(--color-primary)] focus:px-4 focus:py-2 focus:text-[length:var(--font-size-sm)] focus:font-semibold focus:text-[var(--color-text-on-primary)]"
@@ -172,13 +182,13 @@ export default function LandingPage() {
                 id="hero-heading"
                 className="mt-5 font-display text-[length:clamp(2.25rem,6vw,3.75rem)] font-bold leading-[1.05] tracking-[var(--letter-spacing-tight)] text-[var(--color-text)]"
               >
-                Airtime, data and bills —{' '}
+                Cheap mobile data, airtime and bills —{' '}
                 <span className="text-[var(--color-primary)]">sorted in seconds.</span>
               </h1>
 
               <p className="mt-5 max-w-xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-                ZenVTU is one wallet for airtime, mobile data, electricity, cable TV and exam pins.
-                Fund it once, then pay in a few taps — with a receipt for every naira.
+                ZenVTU is one wallet for cheap mobile data, airtime, electricity, cable TV and exam
+                pins. Fund it once, then pay in a few taps — with a receipt for every naira.
               </p>
 
               <div className="mt-8 flex w-full flex-col gap-3 lg:flex-row lg:w-auto">
@@ -250,6 +260,75 @@ export default function LandingPage() {
                 className="h-auto w-full object-contain"
               />
             </div>
+          </div>
+        </section>
+
+        {/* ── Cheap data by network ────────────────────────────── */}
+        <section id="data-prices" aria-labelledby="data-prices-heading" className="scroll-mt-20 py-16 lg:py-24">
+          <div className="mx-auto w-full max-w-6xl px-5 lg:px-8">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+              <div className="max-w-2xl">
+                <p className="text-[length:var(--font-size-xs)] font-semibold uppercase tracking-[var(--letter-spacing-wider)] text-[var(--color-primary)]">
+                  Cheap mobile data
+                </p>
+                <h2
+                  id="data-prices-heading"
+                  className="mt-3 font-display text-[length:clamp(1.875rem,4vw,2.75rem)] font-bold leading-[1.1] text-[var(--color-text)]"
+                >
+                  Data prices for MTN, Airtel, Glo and 9mobile.
+                </h2>
+                <p className="mt-4 text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
+                  Compare real bundle prices in naira. Start from the cheapest plan on each network,
+                  then open the network page for every size and validity.
+                </p>
+              </div>
+              <Link
+                href="/data"
+                className="inline-flex shrink-0 items-center gap-1.5 text-[length:var(--font-size-sm)] font-semibold text-[var(--color-primary)] transition-colors hover:text-[var(--color-secondary)]"
+              >
+                Compare all cheap data plans
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              {networkPrices.map(({ network, cheapest }) => (
+                <article
+                  key={network.slug}
+                  className="flex flex-col rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-[var(--shadow-sm)]"
+                >
+                  <h3 className="font-display text-[length:var(--font-size-xl)] font-bold text-[var(--color-text)]">
+                    {network.name} data
+                  </h3>
+                  {cheapest ? (
+                    <>
+                      <p className="mt-3 font-display text-[length:var(--font-size-2xl)] font-bold text-[var(--color-primary)]">
+                        {formatNaira(cheapest.priceKobo)}
+                      </p>
+                      <p className="mt-1 flex-1 text-[length:var(--font-size-sm)] leading-[var(--line-height-loose)] text-[var(--color-muted)]">
+                        {cheapest.name}
+                        {cheapest.validity ? ` · ${cheapest.validity}` : ''}
+                      </p>
+                    </>
+                  ) : null}
+                  <Link
+                    href={`/data/${network.slug}`}
+                    className="mt-5 inline-flex items-center gap-1.5 text-[length:var(--font-size-sm)] font-semibold text-[var(--color-primary)] transition-colors hover:text-[var(--color-secondary)]"
+                  >
+                    See {network.name} data prices
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </article>
+              ))}
+            </div>
+
+            <p className="mt-6 text-[length:var(--font-size-sm)] text-[var(--color-muted)]">
+              Prices are in naira. See the{' '}
+              <Link href="/prices" className="font-semibold text-[var(--color-primary)] underline-offset-4 hover:underline">
+                full list of mobile data prices
+              </Link>{' '}
+              for every bundle.
+            </p>
           </div>
         </section>
 
@@ -669,11 +748,15 @@ export default function LandingPage() {
                 Services
               </h3>
               <ul className="mt-4 space-y-3 text-[length:var(--font-size-sm)] text-[var(--color-muted)]">
-                <li><a href="#services" className="transition-colors hover:text-[var(--color-primary)]">Airtime</a></li>
-                <li><a href="#services" className="transition-colors hover:text-[var(--color-primary)]">Mobile data</a></li>
-                <li><a href="#services" className="transition-colors hover:text-[var(--color-primary)]">Electricity</a></li>
-                <li><a href="#services" className="transition-colors hover:text-[var(--color-primary)]">Cable TV</a></li>
-                <li><a href="#services" className="transition-colors hover:text-[var(--color-primary)]">Education</a></li>
+                <li><Link href="/data" className="transition-colors hover:text-[var(--color-primary)]">Cheap mobile data</Link></li>
+                <li><Link href="/data/mtn" className="transition-colors hover:text-[var(--color-primary)]">MTN data prices</Link></li>
+                <li><Link href="/data/airtel" className="transition-colors hover:text-[var(--color-primary)]">Airtel data prices</Link></li>
+                <li><Link href="/data/glo" className="transition-colors hover:text-[var(--color-primary)]">Glo data prices</Link></li>
+                <li><Link href="/data/9mobile" className="transition-colors hover:text-[var(--color-primary)]">9mobile data prices</Link></li>
+                <li><Link href="/airtime" className="transition-colors hover:text-[var(--color-primary)]">Airtime top up</Link></li>
+                <li><Link href="/prices" className="transition-colors hover:text-[var(--color-primary)]">All bundle prices</Link></li>
+                <li><Link href="/electricity" className="transition-colors hover:text-[var(--color-primary)]">Electricity</Link></li>
+                <li><Link href="/cable-tv" className="transition-colors hover:text-[var(--color-primary)]">Cable TV</Link></li>
               </ul>
             </div>
 
@@ -695,6 +778,7 @@ export default function LandingPage() {
               <ul className="mt-4 space-y-3 text-[length:var(--font-size-sm)] text-[var(--color-muted)]">
                 <li><a href="#how-it-works" className="transition-colors hover:text-[var(--color-primary)]">How it works</a></li>
                 <li><a href="#why" className="transition-colors hover:text-[var(--color-primary)]">Why ZenVTU</a></li>
+                <li><a href="#data-prices" className="transition-colors hover:text-[var(--color-primary)]">Data prices by network</a></li>
                 <li><a href="#faq" className="transition-colors hover:text-[var(--color-primary)]">FAQ</a></li>
               </ul>
             </div>

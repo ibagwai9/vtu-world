@@ -1,6 +1,11 @@
 import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/seo/site';
 
-export const metadata: Metadata = { title: 'Forgot Password' };
+export const metadata: Metadata = pageMetadata({
+  title: 'Reset Your ZenVTU Password',
+  description: 'Forgot your ZenVTU password? Enter your phone number and we will send a code to reset it.',
+  path: '/forgot-password',
+});
 
 export default function ForgotPasswordPage() {
   return (
