@@ -7,7 +7,8 @@
 'use client';
 
 import * as React from 'react';
-import { Layers } from 'lucide-react';
+import Link from 'next/link';
+import { Layers, RotateCcw } from 'lucide-react';
 
 import { SpinnerOverlay, Spinner } from '@/components/ui/spinner';
 import { TransactionRow } from './transaction-row';
@@ -140,18 +141,30 @@ export function TransactionList() {
                 group.batchId && 'py-1',
               )}
             >
-              {group.batchId && (
-                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pt-2 pb-1">
-                  <span className="inline-flex items-center gap-1.5 text-[var(--font-size-xs)] font-semibold text-[var(--color-primary)]">
-                    <Layers size={14} aria-hidden="true" />
-                    Bulk {group.items[0]?.serviceType?.toLowerCase() === 'airtime' ? 'airtime' : 'data'} batch
-                  </span>
-                  <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
-                    {group.items.length} {group.items.length === 1 ? 'order' : 'orders'} ·{' '}
-                    {formatNaira(group.items.reduce((sum, tx) => sum + tx.amountKobo, 0))}
-                  </span>
-                </div>
-              )}
+              {group.batchId && (() => {
+                const batchService =
+                  group.items[0]?.serviceType?.toLowerCase() === 'airtime' ? 'airtime' : 'data';
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pt-2 pb-1">
+                    <span className="inline-flex items-center gap-1.5 text-[var(--font-size-xs)] font-semibold text-[var(--color-primary)]">
+                      <Layers size={14} aria-hidden="true" />
+                      Bulk {batchService} batch
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                        {group.items.length} {group.items.length === 1 ? 'order' : 'orders'} ·{' '}
+                        {formatNaira(group.items.reduce((sum, tx) => sum + tx.amountKobo, 0))}
+                      </span>
+                      <Link
+                        href={`/dashboard/${batchService}?mode=bulk&repeat=${encodeURIComponent(group.batchId)}`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-[var(--font-size-xs)] font-medium text-[var(--color-primary)] hover:bg-[var(--color-surface-2)] focus-visible:outline-[var(--focus-ring-width)] focus-visible:outline-[var(--focus-ring-color)] focus-visible:outline-offset-[var(--focus-ring-offset)]"
+                      >
+                        <RotateCcw size={12} aria-hidden="true" /> Repeat batch
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })()}
               <ul className="divide-y divide-[var(--color-border)]" role="list">
                 {group.items.map((tx) => (
                   <li key={tx.id}>

@@ -8,6 +8,15 @@ function batchIdFromKey(key: string | null | undefined): string | null {
   return match?.[1] ?? null;
 }
 
+/** Row id is the part after bulk_<batchId>_. */
+export function rowIdFromKey(key: string | null | undefined, batchId: string): string | null {
+  if (!key) return null;
+  const prefix = `bulk_${batchId}_`;
+  if (!key.startsWith(prefix)) return null;
+  const rowId = key.slice(prefix.length);
+  return rowId.length > 0 ? rowId : null;
+}
+
 function metadataObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
@@ -114,6 +123,54 @@ export class TransactionsService {
         createdAt: t.createdAt.toISOString(),
       };
     });
+  }
+
+  /**
+   * Rows of one past bulk batch, read from the original transactions.
+   * Uses the idempotency key to recover the original row id so a repeat
+   * reuses the same bulk_<batchId>_<rowId> key and cannot charge twice.
+   */
+  async findBatch(userId: string, batchId: string) {
+    if (!/^[A-Za-z0-9-]{1,40}$/.test(batchId)) {
+      throw new NotFoundException('Batch not found');
+    }
+    const prefix = `bulk_${batchId}_`;
+    const items = await this.prisma.transaction.findMany({
+      where: { userId, idempotencyKey: { startsWith: prefix } },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        serviceType: true,
+        amountKobo: true,
+        status: true,
+        recipient: true,
+        network: true,
+        createdAt: true,
+        idempotencyKey: true,
+        metadata: true,
+      },
+    });
+    if (!items.length) throw new NotFoundException('Batch not found');
+
+    return {
+      batchId,
+      serviceType: items[0]?.serviceType === 'AIRTIME' ? 'airtime' : 'data',
+      items: items.map((t) => {
+        const meta = metadataObject(t.metadata);
+        return {
+          transactionId: t.id,
+          rowId: rowIdFromKey(t.idempotencyKey, batchId) ?? t.id,
+          recipient: t.recipient,
+          network: t.network,
+          serviceType: t.serviceType,
+          planId: stringField(meta?.planId),
+          productName: stringField(meta?.productName),
+          amountKobo: Number(t.amountKobo),
+          status: t.status,
+          createdAt: t.createdAt.toISOString(),
+        };
+      }),
+    };
   }
 
   async findById(userId: string, id: string) {

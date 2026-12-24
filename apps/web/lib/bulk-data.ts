@@ -22,6 +22,11 @@ export const NETWORK_PREFIXES: Record<NetworkName, readonly string[]> = {
   '9mobile': ['0809', '0817', '0818', '0908', '0909'],
 };
 
+/** One stable key per batch row so a retry or repeat never charges twice. */
+export function bulkIdempotencyKey(batchId: string, rowId: string): string {
+  return `bulk_${batchId}_${rowId}`;
+}
+
 export const MAX_BULK_ROWS = 1000;
 export const MIN_AIRTIME_KOBO = 50_00;
 export const MAX_AIRTIME_KOBO = 50_000_00;

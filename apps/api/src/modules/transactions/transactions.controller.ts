@@ -35,6 +35,11 @@ export class TransactionsController {
     return this.txns.findPending(user.sub, 'data');
   }
 
+  @Get('batches/:batchId')
+  findBatch(@CurrentUser() user: { sub: string }, @Param('batchId') batchId: string) {
+    return this.txns.findBatch(user.sub, batchId);
+  }
+
   @Get(':id')
   findById(@CurrentUser() user: { sub: string }, @Param('id') id: string) {
     return this.txns.findById(user.sub, id);

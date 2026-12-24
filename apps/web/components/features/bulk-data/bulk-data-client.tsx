@@ -14,6 +14,7 @@ import {
   Download,
   FileSpreadsheet,
   Pencil,
+  RotateCcw,
   Trash2,
   UploadCloud,
   Users,
@@ -57,7 +58,6 @@ import {
   type BulkRowResult,
   type BulkResultOutcome,
 } from '@/lib/bulk-data-files';
-import type { PurchaseResponse } from '@vtu/shared-types';
 
 const PAGE_SIZE = 20;
 
@@ -127,6 +127,81 @@ type NetworkFilter = 'all' | NetworkName | 'Unknown';
 type StatusFilter = 'all' | BulkRowStatus;
 type ResultFilter = 'all' | 'success' | 'failed' | 'skipped';
 type Phase = 'preview' | 'running' | 'done';
+
+interface ServerBatchRow {
+  rowId: string;
+  position: number;
+  sourceRow: number;
+  recipient: string;
+  network: string | null;
+  planId: string | null;
+  productName: string | null;
+  bundle: string | null;
+  amountKobo: number;
+  status: string;
+  message: string | null;
+  transactionId: string | null;
+  transactionStatus: string | null;
+}
+
+interface ServerBatch {
+  id: string;
+  serviceType: 'data' | 'airtime';
+  status: string;
+  total: number;
+  done: number;
+  counts: { success: number; failed: number; skipped: number; pending: number };
+  rows: ServerBatchRow[];
+}
+
+interface PastBatchItem {
+  transactionId: string;
+  rowId: string;
+  recipient: string;
+  network: string | null;
+  serviceType: string;
+  planId: string | null;
+  productName: string | null;
+  amountKobo: number;
+  status: string;
+  createdAt: string;
+}
+
+interface PastBatchResponse {
+  batchId: string;
+  serviceType: 'data' | 'airtime';
+  items: PastBatchItem[];
+}
+
+function bundleLabelFromName(name: string | null | undefined): string {
+  if (!name) return '';
+  const match = /(\d+(?:\.\d+)?)\s*(GB|MB)\b/i.exec(name);
+  if (!match) return '';
+  const amount = String(match[1]).replace(/\.0+$/, '');
+  return `${amount}${(match[2] ?? '').toUpperCase()}`;
+}
+
+function serverRowToResult(row: ServerBatchRow): BulkRowResult {
+  if (row.status === 'queued') {
+    return { outcome: 'pending', message: row.message ?? 'Waiting…' };
+  }
+  if (row.status === 'processing') {
+    return { outcome: 'processing', message: row.message ?? 'Purchasing…' };
+  }
+  if (row.status === 'success') {
+    const result: BulkRowResult = {
+      outcome: 'success',
+      message: row.message ?? 'Order submitted',
+    };
+    if (row.transactionId) result.transactionId = row.transactionId;
+    if (row.transactionStatus) result.status = row.transactionStatus;
+    return result;
+  }
+  if (row.status === 'skipped') {
+    return { outcome: 'skipped', message: row.message ?? 'Skipped' };
+  }
+  return { outcome: 'failed', message: row.message ?? 'Purchase failed' };
+}
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -487,11 +562,185 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
   const [progress, setProgress] = React.useState({ done: 0, total: 0 });
   const [resultFilter, setResultFilter] = React.useState<ResultFilter>('all');
   const [resultPage, setResultPage] = React.useState(1);
+  const [replayBatchId, setReplayBatchId] = React.useState<string | null>(null);
+  const [repeatLoading, setRepeatLoading] = React.useState(false);
+  const [repeatError, setRepeatError] = React.useState<string | null>(null);
+  const [pinTarget, setPinTarget] = React.useState<'buy' | 'retry'>('buy');
+  const storageKey = `zenvtu_bulk_batch_${service}`;
+  const replayMode = Boolean(replayBatchId);
 
   const plansByNetwork = React.useMemo(
     () => buildPlansByNetwork(plansQuery.data ?? []),
     [plansQuery.data],
   );
+
+  // Load a past batch from ?repeat=<batchId> using its original row ids and keys.
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (service === 'data' && !plansQuery.data) return;
+    const params = new URLSearchParams(window.location.search);
+    const repeat = params.get('repeat');
+    if (!repeat) return;
+    let cancelled = false;
+    setRepeatLoading(true);
+    setRepeatError(null);
+    void (async () => {
+      const res = await apiClient.get<PastBatchResponse>(
+        `/transactions/batches/${encodeURIComponent(repeat)}`,
+      );
+      if (cancelled) return;
+      if (res.error || !res.data) {
+        setRepeatError(res.error?.message ?? 'Could not load that past batch.');
+        setRepeatLoading(false);
+        return;
+      }
+      const data = res.data;
+      if (data.serviceType && data.serviceType !== service) {
+        setRepeatError(`This batch is for ${data.serviceType}, not ${service}.`);
+        setRepeatLoading(false);
+        return;
+      }
+      const parsedRows: RawBulkRow[] = data.items.map((item, index) => {
+        const network = item.network ?? '';
+        const networkKey = NETWORKS.find((net) => net.toLowerCase() === network.toLowerCase());
+        const planLabel =
+          (networkKey ? plansByNetwork[networkKey] ?? [] : []).find(
+            (option) => option.planId === item.planId,
+          )?.label ?? '';
+        return {
+          id: item.rowId,
+          sourceRow: index + 1,
+          phone: item.recipient,
+          bundle: service === 'data' ? bundleLabelFromName(item.productName) || planLabel : '',
+          amount: service === 'airtime' ? String(Math.round(item.amountKobo) / 100) : '',
+          network,
+        };
+      });
+      setRawRows(parsedRows);
+      setFileName(`Past batch ${data.batchId}`);
+      setNetworkFilter('all');
+      setStatusFilter('all');
+      setPage(1);
+      setEditingId(null);
+      setPhase('preview');
+      setBatchRows([]);
+      setResults({});
+      setBatchId(null);
+      setIsDryRun(false);
+      setProgress({ done: 0, total: 0 });
+      setResultFilter('all');
+      setResultPage(1);
+      setPinOpen(false);
+      setReplayBatchId(data.batchId);
+      window.localStorage.removeItem(storageKey);
+      params.delete('repeat');
+      params.delete('mode');
+      const query = params.toString();
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${query ? `?${query}` : ''}`,
+      );
+      setRepeatLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [service, storageKey, plansByNetwork, plansQuery.data]);
+
+  // Resume a server batch after the page is closed or refreshed.
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (new URLSearchParams(window.location.search).has('repeat')) return;
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw) as { batchId?: string; service?: string; rows?: BulkRow[] };
+      if (
+        !saved.batchId ||
+        saved.service !== service ||
+        !Array.isArray(saved.rows) ||
+        saved.rows.length === 0
+      ) {
+        window.localStorage.removeItem(storageKey);
+        return;
+      }
+      const initial: Record<string, BulkRowResult> = {};
+      for (const row of saved.rows) {
+        initial[row.id] =
+          row.status === 'ok'
+            ? { outcome: 'pending', message: 'Resuming…' }
+            : { outcome: 'skipped', message: `Skipped: ${row.reason}` };
+      }
+      setBatchRows(saved.rows);
+      setBatchId(saved.batchId);
+      setIsDryRun(false);
+      setResults(initial);
+      setProgress({ done: 0, total: saved.rows.filter((row) => row.status === 'ok').length });
+      setResultFilter('all');
+      setResultPage(1);
+      setEditingId(null);
+      setPhase('running');
+    } catch {
+      window.localStorage.removeItem(storageKey);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Poll server-side batch progress until every row is done.
+  React.useEffect(() => {
+    if (phase !== 'running' || isDryRun || !batchId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      const res = await apiClient.get<ServerBatch>(
+        `/bulk-batches/${encodeURIComponent(batchId)}`,
+      );
+      if (stopped) return;
+      if (res.error || !res.data) {
+        const message = res.error?.message ?? 'Could not load batch progress';
+        setFileError(message);
+        setResults((prev) => {
+          const next = { ...prev };
+          for (const key of Object.keys(next)) {
+            const current = next[key];
+            if (current?.outcome === 'pending' || current?.outcome === 'processing') {
+              next[key] = { outcome: 'failed', message: `Batch status unavailable: ${message}` };
+            }
+          }
+          return next;
+        });
+        setPhase('done');
+        if (typeof window !== 'undefined') window.localStorage.removeItem(storageKey);
+        return;
+      }
+
+      const batch = res.data;
+      setResults((prev) => {
+        const next = { ...prev };
+        for (const row of batch.rows) next[row.rowId] = serverRowToResult(row);
+        return next;
+      });
+      setProgress({ done: batch.done, total: batch.total });
+
+      if (batch.status === 'COMPLETED') {
+        setPhase('done');
+        if (typeof window !== 'undefined') window.localStorage.removeItem(storageKey);
+        void queryClient.invalidateQueries({ queryKey: ['wallet'] });
+        void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+        void queryClient.invalidateQueries({ queryKey: ['transactions', 'pending', service] });
+        return;
+      }
+      timer = setTimeout(() => void poll(), 1500);
+    };
+
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [phase, isDryRun, batchId, queryClient, service, storageKey]);
 
   React.useEffect(() => {
     if (!plansQuery.data) return;
@@ -532,11 +781,11 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
 
   const rows = React.useMemo(
     () =>
-      validateBulkRows(rawRows, plansByNetwork, defaults, pendingOrders, {
+      validateBulkRows(rawRows, plansByNetwork, defaults, replayMode ? [] : pendingOrders, {
         service,
         defaultAirtimeKobo,
       }),
-    [rawRows, plansByNetwork, defaults, pendingOrders, service, defaultAirtimeKobo],
+    [rawRows, plansByNetwork, defaults, pendingOrders, replayMode, service, defaultAirtimeKobo],
   );
 
   const summary = React.useMemo(() => summarizeBulkRows(rows), [rows]);
@@ -553,14 +802,15 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
     phase === 'preview' &&
     summary.validCount > 0 &&
     plansReady &&
-    walletKnown &&
-    !walletQuery.isError &&
-    shortfallKobo === 0 &&
-    !pendingBlocked &&
-    !fileBusy;
+    !fileBusy &&
+    (replayMode ||
+      (walletKnown &&
+        !walletQuery.isError &&
+        shortfallKobo === 0 &&
+        !pendingBlocked));
 
   const canDryRun =
-    phase === 'preview' && summary.validCount > 0 && plansReady && !fileBusy;
+    phase === 'preview' && !replayMode && summary.validCount > 0 && plansReady && !fileBusy;
 
   const filteredRows = React.useMemo(
     () =>
@@ -653,6 +903,9 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
     setResultFilter('all');
     setResultPage(1);
     setPinOpen(false);
+    setReplayBatchId(null);
+    setRepeatError(null);
+    if (typeof window !== 'undefined') window.localStorage.removeItem(storageKey);
   }
 
   async function handleFile(file: File | null | undefined) {
@@ -798,6 +1051,9 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
     setPage(1);
     setResultFilter('all');
     setResultPage(1);
+    setReplayBatchId(null);
+    setRepeatError(null);
+    if (typeof window !== 'undefined') window.localStorage.removeItem(storageKey);
     if (fileInputRef.current) fileInputRef.current.value = '';
     void pendingQuery.refetch();
   }
@@ -807,7 +1063,7 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
     const validRows = snapshot.filter((row) => row.status === 'ok');
     if (!validRows.length) return;
 
-    const runBatchId = safeUuid().replace(/-/g, '').slice(0, 16);
+    const runBatchId = replayBatchId ?? safeUuid().replace(/-/g, '').slice(0, 16);
     const initial: Record<string, BulkRowResult> = {};
     for (const row of snapshot) {
       initial[row.id] =
@@ -825,93 +1081,188 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
     setResultFilter('all');
     setResultPage(1);
     setEditingId(null);
+    setFileError(null);
 
-    for (let index = 0; index < validRows.length; index += 1) {
-      const row = validRows[index];
-      if (!row) continue;
-
-      setResults((prev) => ({
-        ...prev,
-        [row.id]: { outcome: 'processing', message: 'Purchasing…' },
-      }));
-
-      let outcome: BulkRowResult;
-      if (dryRun) {
+    // Dry run stays in the browser so no real batch or order is created.
+    if (dryRun) {
+      for (let index = 0; index < validRows.length; index += 1) {
+        const row = validRows[index];
+        if (!row) continue;
+        setResults((prev) => ({
+          ...prev,
+          [row.id]: { outcome: 'processing', message: 'Purchasing…' },
+        }));
         await new Promise((resolve) => setTimeout(resolve, 180));
-        outcome = {
+        const outcome: BulkRowResult = {
           outcome: 'success',
           message: 'Dry run — no wallet debit',
           transactionId: `dry-run-${row.id.slice(0, 8)}`,
           status: 'DRY_RUN',
         };
-      } else {
-        try {
-          const res = await apiClient.post<PurchaseResponse>(
-            '/purchases',
-            isAirtime
-              ? {
-                  serviceType: 'airtime',
-                  recipient: row.phone,
-                  amountKobo: row.unitPriceKobo,
-                  network: row.network,
-                  pin,
-                }
-              : {
-                  serviceType: 'data',
-                  recipient: row.phone,
-                  amountKobo: row.unitPriceKobo,
-                  network: row.network,
-                  planId: row.planId,
-                  pin,
-                },
-            { idempotencyKey: `bulk_${runBatchId}_${row.id}` },
-          );
-          if (res.error || !res.data) {
-            throw new Error(res.error?.message ?? 'Purchase failed');
-          }
-          const alreadyExists = /already exists/i.test(res.data.message);
-          outcome = {
-            outcome: 'success',
-            message: alreadyExists
-              ? 'Already submitted — no duplicate charge'
-              : res.data.message || 'Order submitted',
-            transactionId: res.data.transactionId,
-            status: res.data.status,
-          };
-        } catch (error) {
-          outcome = {
-            outcome: 'failed',
-            message: error instanceof Error ? error.message : 'Purchase failed',
-          };
-        }
+        setResults((prev) => ({ ...prev, [row.id]: outcome }));
+        setProgress({ done: index + 1, total: validRows.length });
       }
-
-      setResults((prev) => ({ ...prev, [row.id]: outcome }));
-      setProgress({ done: index + 1, total: validRows.length });
+      setPhase('done');
+      return;
     }
 
-    setPhase('done');
+    if (!pin) {
+      setPhase('preview');
+      return;
+    }
 
-    if (!dryRun) {
+    // Save enough state to resume after the page is closed or refreshed.
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ batchId: runBatchId, service, rows: snapshot }),
+      );
+    } catch {
+      // Storage may be full or blocked; the batch still runs on the server.
+    }
+
+    try {
+      const res = await apiClient.post<ServerBatch>(
+        '/bulk-batches',
+        {
+          batchId: runBatchId,
+          serviceType: service,
+          pin,
+          ...(replayMode ? { repeat: true } : {}),
+          rows: validRows.map((row) => ({
+            rowId: row.id,
+            sourceRow: row.sourceRow,
+            recipient: row.phone,
+            ...(row.network ? { network: row.network } : {}),
+            ...(isAirtime ? {} : { planId: row.planId, bundle: row.bundle }),
+            amountKobo: row.unitPriceKobo ?? 0,
+          })),
+        },
+        { idempotencyKey: `bulk-batch-${runBatchId}` },
+      );
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Could not start the batch.');
+      }
+      const batch = res.data;
+      setReplayBatchId(null);
+      setResults((prev) => {
+        const next = { ...prev };
+        for (const row of batch.rows) next[row.rowId] = serverRowToResult(row);
+        return next;
+      });
+      setProgress({ done: batch.done, total: batch.total });
+      if (batch.status === 'COMPLETED') {
+        setPhase('done');
+        window.localStorage.removeItem(storageKey);
+        void queryClient.invalidateQueries({ queryKey: ['wallet'] });
+        void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not start the batch.';
+      const validIds = new Set(validRows.map((row) => row.id));
+      setResults((prev) => {
+        const next = { ...prev };
+        for (const id of validIds) next[id] = { outcome: 'failed', message };
+        return next;
+      });
+      setProgress({ done: validRows.length, total: validRows.length });
+      setPhase('done');
+      window.localStorage.removeItem(storageKey);
+    }
+  }
+
+  async function retryFailedRows(pin: string) {
+    if (!batchId || !pin) return;
+    const failedIds = batchRows
+      .filter((row) => results[row.id]?.outcome === 'failed')
+      .map((row) => row.id);
+    if (!failedIds.length) return;
+
+    setFileError(null);
+    setResults((prev) => {
+      const next = { ...prev };
+      for (const id of failedIds) next[id] = { outcome: 'pending', message: 'Retrying…' };
+      return next;
+    });
+
+    const res = await apiClient.post<ServerBatch>(
+      `/bulk-batches/${encodeURIComponent(batchId)}/retry`,
+      { pin },
+      { idempotencyKey: `bulk-retry-${batchId}-${failedIds.length}` },
+    );
+    if (res.error || !res.data) {
+      const message = res.error?.message ?? 'Could not retry failed rows.';
+      setFileError(message);
+      setResults((prev) => {
+        const next = { ...prev };
+        for (const id of failedIds) next[id] = { outcome: 'failed', message };
+        return next;
+      });
+      return;
+    }
+    const batch = res.data;
+    setResults((prev) => {
+      const next = { ...prev };
+      for (const row of batch.rows) next[row.rowId] = serverRowToResult(row);
+      return next;
+    });
+    setProgress({ done: batch.done, total: batch.total });
+    if (batch.status === 'COMPLETED') {
       void queryClient.invalidateQueries({ queryKey: ['wallet'] });
       void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      return;
     }
+    setPhase('running');
   }
 
   function handlePinConfirm(pin: string) {
     setPinOpen(false);
+    if (pinTarget === 'retry') {
+      void retryFailedRows(pin);
+      return;
+    }
     void runBatch(pin, false);
   }
 
   const progressPercent =
     progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
 
-  const pinSummary = walletKnown
-    ? `${summary.validCount} number${summary.validCount === 1 ? '' : 's'} — ${formatNaira(summary.totalKobo)}. Wallet balance: ${formatNaira(balanceKobo ?? 0)}.`
-    : `${summary.validCount} number${summary.validCount === 1 ? '' : 's'} — ${formatNaira(summary.totalKobo)}.`;
+  const pinSummary =
+    pinTarget === 'retry'
+      ? `${failedCount} failed row${failedCount === 1 ? '' : 's'} will be retried with the same request keys. No row is charged twice.`
+      : replayMode
+        ? `${summary.validCount} row${summary.validCount === 1 ? '' : 's'} — ${formatNaira(summary.totalKobo)}. This repeats past batch ${replayBatchId} with its original request keys, so nothing is charged twice.`
+        : walletKnown
+          ? `${summary.validCount} number${summary.validCount === 1 ? '' : 's'} — ${formatNaira(summary.totalKobo)}. Wallet balance: ${formatNaira(balanceKobo ?? 0)}.`
+          : `${summary.validCount} number${summary.validCount === 1 ? '' : 's'} — ${formatNaira(summary.totalKobo)}.`;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
+      {(repeatLoading || repeatError) && (
+        <div
+          role={repeatError ? 'alert' : 'status'}
+          className={cn(
+            'rounded-[var(--radius-sm)] border px-3 py-2 text-sm',
+            repeatError
+              ? 'border-[var(--color-danger)] text-[var(--color-danger)]'
+              : 'border-[var(--color-border)] text-[var(--color-text-sub)]',
+          )}
+        >
+          {repeatError ?? 'Loading past batch…'}
+        </div>
+      )}
+      {replayMode && phase === 'preview' && (
+        <div className="flex flex-col gap-1 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
+          <p className="text-sm font-medium text-[var(--color-text)]">
+            Repeating past batch {replayBatchId}
+          </p>
+          <p className="text-xs text-[var(--color-text-sub)]">
+            Rows keep their original request keys. Orders already submitted are not charged again;
+            rows that failed can be sent once more. Check each row, then enter your PIN.
+          </p>
+        </div>
+      )}
+
       {/* Upload */}
       <Card>
         <CardContent className="flex flex-col gap-4 p-4 sm:p-5">
@@ -1436,10 +1787,12 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
             <CardContent className="flex flex-col gap-3 p-4 sm:p-5">
               <div className="flex flex-col gap-1">
                 <h2 className="font-display text-base font-semibold text-[var(--color-text)]">
-                  Buy valid rows
+                  {replayMode ? 'Repeat this batch' : 'Buy valid rows'}
                 </h2>
                 <p className="text-sm text-[var(--color-text-sub)]">
-                  Only rows marked OK are bought, one by one at the price shown.{' '}
+                  {replayMode
+                    ? 'Rows marked OK are sent with the same request keys as before. Already submitted orders show as already submitted and are not charged again.'
+                    : 'Only rows marked OK are bought, one by one at the price shown.'}{' '}
                   {summary.invalidCount > 0 &&
                     `${summary.invalidCount} other row${summary.invalidCount === 1 ? '' : 's'} will be skipped.`}
                 </p>
@@ -1450,7 +1803,9 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
                 </p>
                 {walletKnown && shortfallKobo > 0 && (
                   <p role="alert" className="text-sm font-medium text-[var(--color-danger)]">
-                    Wallet is short by {formatNaira(shortfallKobo)}.
+                    {replayMode
+                      ? `Wallet is short by ${formatNaira(shortfallKobo)}. Only rows not submitted before can use wallet money.`
+                      : `Wallet is short by ${formatNaira(shortfallKobo)}.`}
                   </p>
                 )}
                 {summary.validCount === 0 && (
@@ -1466,25 +1821,32 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
                   size="lg"
                   className="h-auto min-h-14 flex-1 whitespace-normal py-2 text-center leading-tight"
                   disabled={!canBuy}
-                  onClick={() => setPinOpen(true)}
+                  onClick={() => {
+                    setPinTarget('buy');
+                    setPinOpen(true);
+                  }}
                 >
-                  Buy {summary.validCount} valid row{summary.validCount === 1 ? '' : 's'} ·{' '}
-                  {formatNaira(summary.totalKobo)}
+                  {replayMode ? 'Repeat' : 'Buy'} {summary.validCount} valid row
+                  {summary.validCount === 1 ? '' : 's'} · {formatNaira(summary.totalKobo)}
                 </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="lg"
-                  className="h-auto min-h-14 shrink-0 whitespace-normal py-2 leading-tight"
-                  disabled={!canDryRun}
-                  onClick={() => void runBatch(undefined, true)}
-                >
-                  Dry run
-                </Button>
+                {!replayMode && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="lg"
+                    className="h-auto min-h-14 shrink-0 whitespace-normal py-2 leading-tight"
+                    disabled={!canDryRun}
+                    onClick={() => void runBatch(undefined, true)}
+                  >
+                    Dry run
+                  </Button>
+                )}
               </div>
-              <p className="text-xs text-[var(--color-muted)]">
-                Dry run tests the batch flow and makes no wallet debit.
-              </p>
+              {!replayMode && (
+                <p className="text-xs text-[var(--color-muted)]">
+                  Dry run tests the batch flow and makes no wallet debit.
+                </p>
+              )}
             </CardContent>
           </Card>
         </>
@@ -1500,7 +1862,7 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
                   {phase === 'running'
                     ? isDryRun
                       ? 'Dry run in progress'
-                      : 'Buying batch…'
+                      : 'Batch running on server…'
                     : isDryRun
                       ? 'Dry run results'
                       : 'Batch results'}
@@ -1512,6 +1874,19 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
               )}
             </div>
             <div className="flex flex-wrap gap-2">
+              {phase === 'done' && !isDryRun && batchId && failedCount > 0 && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setPinTarget('retry');
+                    setPinOpen(true);
+                  }}
+                >
+                  <RotateCcw size={14} aria-hidden="true" /> Retry {failedCount} failed
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="secondary"
@@ -1557,6 +1932,12 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
                       style={{ width: `${progressPercent}%` }}
                     />
                   </div>
+                  {!isDryRun && (
+                    <p className="text-xs text-[var(--color-muted)]">
+                      This batch runs on the server. You can close this page. Progress is saved
+                      and resumes when you come back.
+                    </p>
+                  )}
                 </>
               )}
 
@@ -1580,8 +1961,13 @@ export function BulkPurchasePanel({ service }: { service: BulkService }) {
               )}
               {phase === 'done' && failedCount > 0 && (
                 <p className="break-words text-sm text-[var(--color-text-sub)]">
-                  Failed rows show the reason below. A row is never charged twice — each row uses
-                  its own fixed request key.
+                  Failed rows show the reason below. Use “Retry failed” to send only those rows
+                  again with the same request key. A row is never charged twice.
+                </p>
+              )}
+              {fileError && (
+                <p role="alert" className="break-words text-sm font-medium text-[var(--color-danger)]">
+                  {fileError}
                 </p>
               )}
             </CardContent>

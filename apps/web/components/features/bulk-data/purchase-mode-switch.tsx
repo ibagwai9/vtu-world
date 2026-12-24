@@ -20,6 +20,13 @@ export function PurchaseModeSwitch({ service, single }: PurchaseModeSwitchProps)
   const [mode, setMode] = React.useState<'single' | 'bulk'>('single');
   const label = service === 'airtime' ? 'Airtime' : 'Data';
 
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'bulk' || params.has('repeat')) {
+      setMode('bulk');
+    }
+  }, []);
+
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <div

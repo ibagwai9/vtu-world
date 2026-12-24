@@ -32,10 +32,26 @@ export class PurchasesService {
     return adapter.validateRecipient(dto.serviceType as ServiceType, dto.identifier, dto.network);
   }
 
+  /** Verify a user's transaction PIN once (used by the bulk batch starter). */
+  async verifyPin(userId: string, pin: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { pinHash: true },
+    });
+    if (!user?.pinHash) {
+      throw new UnprocessableEntityException('Please set your transaction PIN first');
+    }
+    const pinValid = await argon2.verify(user.pinHash, pin);
+    if (!pinValid) {
+      throw new UnprocessableEntityException('Invalid PIN');
+    }
+  }
+
   async purchase(
     userId: string,
     dto: PurchaseDto,
     idempotencyKey: string,
+    internal?: { pinVerified?: boolean },
   ): Promise<{ transactionId: string; status: string; message: string }> {
     // 1. Idempotency check — return existing transaction if key was seen
     const existing = await this.prisma.transaction.findUnique({
@@ -49,23 +65,64 @@ export class PurchasesService {
       };
     }
 
-    // 2. Verify PIN
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { pinHash: true },
-    });
-    if (!user?.pinHash) {
-      throw new UnprocessableEntityException('Please set your transaction PIN first');
+    // 2. Verify PIN (skipped only when a trusted server caller verified it once)
+    if (!internal?.pinVerified) {
+      await this.verifyPin(userId, dto.pin);
     }
-    const pinValid = await argon2.verify(user.pinHash, dto.pin);
-    if (!pinValid) {
-      throw new UnprocessableEntityException('Invalid PIN');
+
+    // 2.5 Resolve product/plan — server-side price is authoritative for data plans
+    const serviceTypeUpper = dto.serviceType.toUpperCase() as 'AIRTIME';
+    const product = dto.planId
+      ? await this.prisma.product.findFirst({
+          where: {
+            externalCode: dto.planId,
+            serviceType: serviceTypeUpper,
+            ...(dto.network
+              ? { network: { equals: dto.network, mode: 'insensitive' } }
+              : {}),
+            isActive: true,
+          },
+          include: { disco: true },
+        })
+      : null;
+
+    if (dto.serviceType === 'data' && !product) {
+      throw new UnprocessableEntityException('Invalid or unavailable data plan');
+    }
+
+    const amountKobo = product ? Number(product.priceKobo) : dto.amountKobo;
+
+    let resolvedProductId: string | undefined;
+    let purchaseMetadata: Record<string, unknown> = {};
+
+    if (product) {
+      resolvedProductId = product.id;
+      purchaseMetadata = {
+        planId: dto.planId,
+        productName: product.name,
+        ...(product.disco
+          ? {
+              discoExternalCode: product.externalCode,
+              discoCode: product.disco.code,
+              discoName: product.disco.name,
+              meterType: product.meterType ?? 'prepaid',
+            }
+          : {}),
+        ...(product.dataPlanCategory
+          ? {
+              dataPlanCategory: product.dataPlanCategory,
+              dataSize: product.dataSize,
+            }
+          : {}),
+      };
+    } else if (dto.planId) {
+      purchaseMetadata = { planId: dto.planId };
     }
 
     // 3. Check wallet balance
     const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
     if (!wallet) throw new NotFoundException('Wallet not found');
-    if (wallet.balanceKobo < BigInt(dto.amountKobo)) {
+    if (wallet.balanceKobo < BigInt(amountKobo)) {
       throw new UnprocessableEntityException(
         `Insufficient balance. Available: ₦${Number(wallet.balanceKobo) / 100}`,
       );
@@ -73,56 +130,12 @@ export class PurchasesService {
 
     // 4. Atomic DB transaction: create txn record + debit wallet
     const transaction = await this.prisma.$transaction(async (tx) => {
-      // Resolve product/plan metadata — look up Product to get externalCode
-      // For electricity this gives us the provider's numeric disco ID.
-      let resolvedProductId: string | undefined;
-      let purchaseMetadata: Record<string, unknown> = {};
-
-      if (dto.planId) {
-        const product = await tx.product.findFirst({
-          where: {
-            externalCode: dto.planId,
-            serviceType: dto.serviceType.toUpperCase() as 'AIRTIME',
-            ...(dto.network ? { network: dto.network } : {}),
-            isActive: true,
-          },
-          include: { disco: true },
-        });
-
-        if (product) {
-          resolvedProductId = product.id;
-          purchaseMetadata = {
-            planId: dto.planId,
-            productName: product.name,
-            // For electricity: pass the provider's disco numeric ID to the adapter
-            ...(product.disco
-              ? {
-                  discoExternalCode: product.externalCode,
-                  discoCode: product.disco.code,
-                  discoName: product.disco.name,
-                  meterType: product.meterType ?? 'prepaid',
-                }
-              : {}),
-            // For data: pass plan category + data size
-            ...(product.dataPlanCategory
-              ? {
-                  dataPlanCategory: product.dataPlanCategory,
-                  dataSize: product.dataSize,
-                }
-              : {}),
-          };
-        } else {
-          // planId passed but no matching product — store as-is, adapter handles it
-          purchaseMetadata = { planId: dto.planId };
-        }
-      }
-
       // Create transaction row
       const newTxn = await tx.transaction.create({
         data: {
           userId,
-          serviceType: dto.serviceType.toUpperCase() as 'AIRTIME',
-          amountKobo: BigInt(dto.amountKobo),
+          serviceType: serviceTypeUpper,
+          amountKobo: BigInt(amountKobo),
           recipient: dto.recipient,
           network: dto.network,
           status: 'INITIATED',
@@ -144,15 +157,14 @@ export class PurchasesService {
         },
       });
 
-      // Debit wallet — uses separate prisma instance inside the outer tx
-      // We do it manually here to stay inside the transaction
+      // Debit wallet — ledger entry + balance update in the same transaction
       const debitIdempotencyKey = `debit_${idempotencyKey}`;
-      const newBalance = wallet.balanceKobo - BigInt(dto.amountKobo);
+      const newBalance = wallet.balanceKobo - BigInt(amountKobo);
 
       await tx.ledgerEntry.create({
         data: {
           walletId: wallet.id,
-          amountKobo: BigInt(dto.amountKobo),
+          amountKobo: BigInt(amountKobo),
           direction: 'DEBIT',
           reason: 'purchase',
           idempotencyKey: debitIdempotencyKey,
@@ -163,7 +175,7 @@ export class PurchasesService {
 
       await tx.wallet.update({
         where: { id: wallet.id },
-        data: { balanceKobo: { decrement: BigInt(dto.amountKobo) } },
+        data: { balanceKobo: { decrement: BigInt(amountKobo) } },
       });
 
       // Log WALLET_DEBITED event
@@ -194,7 +206,7 @@ export class PurchasesService {
         dto: {
           serviceType: dto.serviceType,
           recipient: dto.recipient,
-          amountKobo: dto.amountKobo,
+          amountKobo,
           network: dto.network,
           planId: dto.planId,
           // Carry resolved metadata (discoExternalCode, meterType, etc.) into the job

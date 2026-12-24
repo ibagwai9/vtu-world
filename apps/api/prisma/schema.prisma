@@ -104,6 +104,7 @@ model User {
   referralsReceived  Referral[]     @relation("Referred")
   sessions           RefreshToken[]
   pinAttempts        PinAttempt[]
+  bulkBatches        BulkBatch[]
 
   @@index([phone])
   @@index([email])
@@ -433,6 +434,59 @@ model TransactionEvent {
 
   @@index([transactionId, createdAt])
   @@map("transaction_events")
+}
+
+// ── Bulk batches ──────────────────────────────────────────────────────────────
+// Server-side queue for bulk data and airtime orders. Each row keeps a stable
+// rowId so its idempotency key is always bulk_<batchId>_<rowId>.
+
+model BulkBatch {
+  id           String    @id // client-generated so a retried start reuses the same keys
+  userId       String
+  serviceType  ServiceType
+  status       String    @default("QUEUED") // QUEUED | PROCESSING | COMPLETED
+  totalRows    Int
+  doneRows     Int       @default(0)
+  successRows  Int       @default(0)
+  failedRows   Int       @default(0)
+  skippedRows  Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  startedAt    DateTime?
+  completedAt  DateTime?
+
+  user User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  rows BulkBatchRow[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("bulk_batches")
+}
+
+model BulkBatchRow {
+  id                String   @id @default(uuid())
+  batchId           String
+  rowId             String
+  position          Int
+  sourceRow         Int
+  recipient         String
+  network           String?
+  planId            String?
+  productName       String?
+  bundle            String?
+  amountKobo        BigInt
+  status            String   @default("queued") // queued | processing | success | failed | skipped
+  message           String?
+  transactionId     String?
+  transactionStatus String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  batch BulkBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, rowId])
+  @@index([batchId, position])
+  @@map("bulk_batch_rows")
 }
 
 // ── Themes ────────────────────────────────────────────────────────────────────

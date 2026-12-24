@@ -15,6 +15,8 @@ import { DataModule } from './modules/data/data.module';
 import { CableTvModule } from './modules/cable-tv/cable-tv.module';
 import { ElectricityModule } from './modules/electricity/electricity.module';
 import { EducationModule } from './modules/education/education.module';
+import { PurchasesModule } from './modules/purchases/purchases.module';
+import { BulkModule } from './modules/bulk/bulk.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { ReferralsModule } from './modules/referrals/referrals.module';
 import { ThemesModule } from './modules/themes/themes.module';
@@ -63,6 +65,8 @@ import { RealtimeGateway } from './gateways/realtime.gateway';
     CableTvModule,
     ElectricityModule,
     EducationModule,
+    PurchasesModule,
+    BulkModule,
 
     // User features
     NotificationsModule,
