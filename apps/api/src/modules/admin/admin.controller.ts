@@ -27,9 +27,9 @@ class CreateProviderDto {
   @ApiProperty({ example: 'VTpass', minLength: 2 })
   @IsString() @IsNotEmpty() @MinLength(2) name!: string;
 
-  @ApiProperty({ enum: ['vtpass', 'baxi', 'adex_dataplug'], example: 'vtpass' })
+  @ApiProperty({ enum: ['vtpass', 'baxi', 'adex_dataplug', 'mysubwallet'], example: 'vtpass' })
   @IsString() @IsNotEmpty()
-  @IsIn(['vtpass', 'baxi', 'adex_dataplug'])
+  @IsIn(['vtpass', 'baxi', 'adex_dataplug', 'mysubwallet'])
   adapterKey!: string;
 
   @ApiProperty({ example: 'https://sandbox.vtpass.com/api' })

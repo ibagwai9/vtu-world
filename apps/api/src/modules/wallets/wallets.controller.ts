@@ -42,6 +42,11 @@ export class WalletsController {
     return this.wallets.getBalance(user.sub);
   }
 
+  @Get('virtual-account')
+  getVirtualAccount(@CurrentUser() user: { sub: string }) {
+    return this.wallets.getOrCreateVirtualAccount(user.sub);
+  }
+
   @Post('fund/initiate')
   @HttpCode(HttpStatus.OK)
   initiateFunding(
@@ -61,6 +66,20 @@ export class WalletsController {
     const rawBody = req.rawBody;
     if (!rawBody) return { received: true };
     await this.wallets.processWebhook(rawBody, signature);
+    return { received: true };
+  }
+
+  @Public()
+  @Post('fund/webhook/monnify')
+  @HttpCode(HttpStatus.OK)
+  async handleMonnifyWebhook(
+    @Req() req: RawBodyRequest<Request>,
+    @Headers('monnify-signature') signature?: string,
+    @Headers('x-monnify-signature') altSignature?: string,
+  ) {
+    const rawBody = req.rawBody;
+    if (!rawBody) return { received: true };
+    await this.wallets.processMonnifyWebhook(rawBody, signature || altSignature);
     return { received: true };
   }
 

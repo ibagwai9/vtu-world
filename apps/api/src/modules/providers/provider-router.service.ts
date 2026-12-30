@@ -9,6 +9,7 @@ import type { ProviderAdapter, ServiceType } from './provider.interface';
 import { VtpassAdapter } from './adapters/vtpass.adapter';
 import { BaxiAdapter } from './adapters/baxi.adapter';
 import { AdexDataPlugAdapter } from './adapters/adex-dataplug.adapter';
+import { MySubWalletAdapter } from './adapters/mysubwallet.adapter';
 
 /**
  * ProviderRouterService
@@ -36,11 +37,13 @@ export class ProviderRouterService {
     private readonly vtpass: VtpassAdapter,
     private readonly baxi: BaxiAdapter,
     private readonly adexDataPlug: AdexDataPlugAdapter,
+    private readonly mySubWallet: MySubWalletAdapter,
   ) {
     this.adapters = {
       vtpass: vtpass,
       baxi: baxi,
       adex_dataplug: adexDataPlug,
+      mysubwallet: mySubWallet,
     };
   }
 

@@ -3,6 +3,7 @@ import { ProviderRouterService } from './provider-router.service';
 import { VtpassAdapter } from './adapters/vtpass.adapter';
 import { BaxiAdapter } from './adapters/baxi.adapter';
 import { AdexDataPlugAdapter } from './adapters/adex-dataplug.adapter';
+import { MySubWalletAdapter } from './adapters/mysubwallet.adapter';
 
 @Module({
   providers: [
@@ -10,6 +11,7 @@ import { AdexDataPlugAdapter } from './adapters/adex-dataplug.adapter';
     VtpassAdapter,
     BaxiAdapter,
     AdexDataPlugAdapter,
+    MySubWalletAdapter,
   ],
   exports: [ProviderRouterService],
 })

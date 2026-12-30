@@ -9,6 +9,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import * as crypto from 'crypto';
 import axios from 'axios';
+import type { Prisma, VirtualAccount } from '@prisma/client';
+import { MonnifyService, type MonnifyAccount } from './monnify.service';
 
 @Injectable()
 export class WalletsService {
@@ -17,6 +19,7 @@ export class WalletsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: EventEmitter2,
+    private readonly monnify: MonnifyService,
   ) {}
 
   async getBalance(userId: string) {
@@ -31,6 +34,206 @@ export class WalletsService {
       currency: wallet.currency,
       updatedAt: wallet.updatedAt.toISOString(),
     };
+  }
+
+  async getOrCreateVirtualAccount(userId: string): Promise<{
+    id: string;
+    provider: string;
+    accountReference: string;
+    accountName: string;
+    customerEmail: string | null;
+    customerName: string | null;
+    accounts: MonnifyAccount[];
+    status: string;
+    createdAt: string;
+  }> {
+    const existing = await this.prisma.virtualAccount.findUnique({ where: { userId } });
+    if (existing) return this.toVirtualAccountDto(existing);
+
+    if (!this.monnify.isConfigured()) {
+      throw new UnprocessableEntityException(
+        'Virtual accounts are not configured. Add MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE.',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { phone: true, email: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    const accountReference = `zenvtu_${userId}`;
+    const accountName = `ZenVTU ${user.phone}`.slice(0, 100);
+    const customerEmail = user.email ?? `${user.phone}@zenvtu.com`;
+    const customerName = `ZenVTU Customer ${user.phone}`.slice(0, 100);
+
+    const created = await this.monnify.createReservedAccount({
+      accountReference,
+      accountName,
+      customerEmail,
+      customerName,
+    });
+
+    try {
+      const record = await this.prisma.virtualAccount.create({
+        data: {
+          userId,
+          provider: 'monnify',
+          accountReference: created.accountReference,
+          accountName: created.accountName,
+          customerEmail: created.customerEmail,
+          customerName: created.customerName,
+          accounts: created.accounts as unknown as Prisma.InputJsonValue,
+          accountNumbers: created.accounts.map((account) => account.accountNumber),
+          primaryBankCode: created.accounts[0]?.bankCode ?? null,
+          primaryBankName: created.accounts[0]?.bankName ?? null,
+          primaryAccountNumber: created.accounts[0]?.accountNumber ?? null,
+          primaryAccountName: created.accounts[0]?.accountName ?? null,
+          status: created.status,
+          contractCode: created.contractCode,
+        },
+      });
+      return this.toVirtualAccountDto(record);
+    } catch (error) {
+      const raced = await this.prisma.virtualAccount.findUnique({ where: { userId } });
+      if (raced) return this.toVirtualAccountDto(raced);
+      throw error;
+    }
+  }
+
+  /**
+   * Monnify webhook for successful reserved-account transfers.
+   * Signature: HMAC-SHA512 of the raw request body using the Monnify secret key.
+   */
+  async processMonnifyWebhook(rawBody: Buffer, signature: string | undefined): Promise<void> {
+    if (!this.monnify.verifyWebhookSignature(rawBody, signature)) {
+      this.logger.warn('Monnify webhook signature verification failed');
+      throw new UnprocessableEntityException('Invalid webhook signature');
+    }
+
+    let event: {
+      eventType?: string;
+      eventData?: Record<string, unknown>;
+    };
+    try {
+      event = JSON.parse(rawBody.toString()) as typeof event;
+    } catch {
+      this.logger.warn('Monnify webhook body is not valid JSON');
+      return;
+    }
+
+    if (event.eventType !== 'SUCCESSFUL_TRANSACTION') return;
+
+    const data = event.eventData ?? {};
+    if (data.paymentStatus !== 'PAID') return;
+    if (typeof data.currency === 'string' && data.currency !== 'NGN') {
+      this.logger.warn(`Monnify webhook ignored non-NGN currency: ${data.currency}`);
+      return;
+    }
+
+    const product = this.asRecord(data.product);
+    const productType = this.asString(product?.type);
+    if (productType && productType !== 'RESERVED_ACCOUNT') return;
+
+    const destination = this.asRecord(data.destinationAccountInformation);
+    const accountReference =
+      this.asString(data.accountReference) ??
+      this.asString(product?.reference) ??
+      this.asString(this.asRecord(data.metaData)?.accountReference);
+    const accountNumber = this.asString(destination?.accountNumber);
+
+    const or: Prisma.VirtualAccountWhereInput[] = [];
+    if (accountReference) or.push({ accountReference });
+    if (accountNumber) or.push({ accountNumbers: { has: accountNumber } });
+    if (or.length === 0) {
+      this.logger.warn('Monnify webhook has no account reference or destination account number');
+      return;
+    }
+
+    const virtualAccount = await this.prisma.virtualAccount.findFirst({ where: { OR: or } });
+    if (!virtualAccount) {
+      this.logger.warn(`Monnify webhook for unknown account: ref=${accountReference ?? 'n/a'}`);
+      return;
+    }
+
+    const amountKobo = this.nairaToKobo(data.amountPaid);
+    if (amountKobo <= 0) {
+      this.logger.warn(`Monnify webhook has invalid amountPaid: ${String(data.amountPaid)}`);
+      return;
+    }
+
+    const transactionReference = this.asString(data.transactionReference);
+    const paymentReference = this.asString(data.paymentReference);
+    const eventKey = transactionReference ?? paymentReference;
+    if (!eventKey) {
+      this.logger.warn('Monnify webhook missing transaction and payment references');
+      return;
+    }
+
+    await this.creditWallet(
+      virtualAccount.userId,
+      amountKobo,
+      `monnify:${eventKey}`,
+      'wallet_fund',
+      undefined,
+      {
+        provider: 'monnify',
+        transactionReference,
+        paymentReference,
+        accountReference: virtualAccount.accountReference,
+        paidOn: this.asString(data.paidOn),
+        paymentMethod: this.asString(data.paymentMethod),
+      },
+    );
+
+    this.logger.log(
+      `Monnify wallet funding credited: userId=${virtualAccount.userId} amountKobo=${amountKobo} ref=${eventKey}`,
+    );
+  }
+
+  private toVirtualAccountDto(account: VirtualAccount): {
+    id: string;
+    provider: string;
+    accountReference: string;
+    accountName: string;
+    customerEmail: string | null;
+    customerName: string | null;
+    accounts: MonnifyAccount[];
+    status: string;
+    createdAt: string;
+  } {
+    return {
+      id: account.id,
+      provider: account.provider,
+      accountReference: account.accountReference,
+      accountName: account.accountName,
+      customerEmail: account.customerEmail,
+      customerName: account.customerName,
+      accounts: Array.isArray(account.accounts) ? (account.accounts as unknown as MonnifyAccount[]) : [],
+      status: account.status,
+      createdAt: account.createdAt.toISOString(),
+    };
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> | null {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  }
+
+  private asString(value: unknown): string | null {
+    return typeof value === 'string' && value.length > 0 ? value : null;
+  }
+
+  private nairaToKobo(value: unknown): number {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? Math.round(value * 100) : 0;
+    }
+    if (typeof value === 'string') {
+      const parsed = Number(value.replace(/,/g, '').trim());
+      return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
+    }
+    return 0;
   }
 
   async initiateFunding(userId: string, amountKobo: number): Promise<{
@@ -54,24 +257,37 @@ export class WalletsService {
     const reference = `fund_${userId}_${Date.now()}`;
 
     // Paystack Initialize Transaction
-    const response = await axios.post<{
-      status: boolean;
-      data: { authorization_url: string; reference: string };
-    }>(
-      'https://api.paystack.co/transaction/initialize',
-      {
-        email: user.email ?? `${user.phone}@vtu.app`,
-        amount: amountKobo, // Paystack uses kobo already
-        reference,
-        metadata: { userId },
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${paystackKey}`,
-          'Content-Type': 'application/json',
+    let response: { data: { data: { authorization_url: string; reference: string } } };
+    try {
+      response = await axios.post<{
+        status: boolean;
+        data: { authorization_url: string; reference: string };
+      }>(
+        'https://api.paystack.co/transaction/initialize',
+        {
+          email: user.email ?? `${user.phone}@vtu.app`,
+          amount: amountKobo, // Paystack uses kobo already
+          reference,
+          metadata: { userId },
         },
-      },
-    );
+        {
+          headers: {
+            Authorization: `Bearer ${paystackKey}`,
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+    } catch (error) {
+      const providerMessage = axios.isAxiosError(error)
+        ? (error.response?.data as { message?: string } | undefined)?.message
+        : undefined;
+      this.logger.error(
+        `Paystack initialize failed: ${providerMessage ?? (error as Error).message}`,
+      );
+      throw new UnprocessableEntityException(
+        'Card/bank funding is not available right now. Please try again later.',
+      );
+    }
 
     return {
       paymentUrl: response.data.data.authorization_url,
@@ -126,6 +342,7 @@ export class WalletsService {
     idempotencyKey: string,
     reason: string,
     transactionId?: string,
+    metadata?: Prisma.InputJsonValue,
   ): Promise<void> {
     // Idempotency check
     const existing = await this.prisma.ledgerEntry.findUnique({
@@ -152,6 +369,7 @@ export class WalletsService {
           idempotencyKey,
           balanceAfterKobo: newBalance,
           ...(transactionId ? { referenceTransactionId: transactionId } : {}),
+          ...(metadata !== undefined ? { metadata } : {}),
         },
       }),
       this.prisma.wallet.update({

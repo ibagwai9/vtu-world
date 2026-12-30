@@ -13,6 +13,7 @@ import type {
   WalletBalance,
   FundWalletInitiateDto,
   FundWalletInitiateResponse,
+  VirtualAccountDto,
 } from '@vtu/shared-types';
 
 // ── Query keys ────────────────────────────────────────────────────────────────
@@ -20,6 +21,7 @@ import type {
 export const walletKeys = {
   all: ['wallet'] as const,
   balance: () => [...walletKeys.all, 'balance'] as const,
+  virtualAccount: () => [...walletKeys.all, 'virtual-account'] as const,
 };
 
 // ── useWallet ─────────────────────────────────────────────────────────────────
@@ -43,6 +45,30 @@ export function useWallet() {
     enabled: isAuthenticated,
     staleTime: 30_000,      // treat as fresh for 30 s
     refetchOnWindowFocus: true,
+  });
+}
+
+// ── useVirtualAccount ─────────────────────────────────────────────────────────
+
+/**
+ * Fetch (or lazily create) the authenticated user's Monnify dedicated virtual
+ * account. The backend returns the same account on every subsequent request.
+ */
+export function useVirtualAccount(enabled = true) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  return useQuery<VirtualAccountDto, Error>({
+    queryKey: walletKeys.virtualAccount(),
+    queryFn: async () => {
+      const res = await apiClient.get<VirtualAccountDto>('/wallet/virtual-account');
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to load your virtual account');
+      }
+      return res.data;
+    },
+    enabled: isAuthenticated && enabled,
+    staleTime: 5 * 60_000,
+    retry: 1,
   });
 }
 

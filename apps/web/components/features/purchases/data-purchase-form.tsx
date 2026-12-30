@@ -22,20 +22,26 @@ import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/components/ui/toast';
 import { PinModal } from './pin-modal';
 import { usePurchase, useDataPlans } from '@/lib/hooks/use-purchase';
-import { formatNaira, cn } from '@/lib/utils';
+import { formatNaira } from '@/lib/utils';
 import { safeUuid } from '@/lib/uuid';
-import type { ProductSummary } from '@vtu/shared-types';
+import type { DataPlanCategory, ProductSummary } from '@vtu/shared-types';
+import { DATA_PLAN_CATEGORY_LABELS } from '@vtu/shared-types';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const NETWORKS = ['MTN', 'Airtel', 'Glo', '9mobile'] as const;
 type Network = (typeof NETWORKS)[number];
 
+const CATEGORIES: DataPlanCategory[] = ['SME', 'GIFTING', 'CORPORATE_GIFTING'];
+
 // ── Schema ────────────────────────────────────────────────────────────────────
 
 const schema = z.object({
   network: z.enum(['MTN', 'Airtel', 'Glo', '9mobile'], {
     required_error: 'Select a network',
+  }),
+  category: z.enum(['SME', 'GIFTING', 'CORPORATE_GIFTING'], {
+    required_error: 'Select a category',
   }),
   planId: z.string().min(1, 'Select a data plan'),
   phone: z
@@ -45,59 +51,6 @@ const schema = z.object({
 });
 
 type FormValues = z.infer<typeof schema>;
-
-// ── Plan card ─────────────────────────────────────────────────────────────────
-
-function PlanCard({
-  plan,
-  selected,
-  onSelect,
-}: {
-  plan: ProductSummary;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={cn(
-        'rounded-[var(--radius-sm)] border p-3 text-left',
-        'transition-colors duration-[var(--duration-fast)]',
-        selected
-          ? 'border-[var(--color-primary)] bg-[color-mix(in_srgb,var(--color-primary)_10%,transparent)]'
-          : 'border-[var(--color-border)] hover:border-[var(--color-primary)]'
-      )}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex flex-col gap-0.5">
-          <span
-            className={cn(
-              'text-[var(--font-size-sm)] font-semibold',
-              selected ? 'text-[var(--color-primary)]' : 'text-[var(--color-text)]'
-            )}
-          >
-            {plan.name}
-          </span>
-          {plan.validity && (
-            <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
-              {plan.validity}
-            </span>
-          )}
-        </div>
-        <span
-          className={cn(
-            'shrink-0 text-[var(--font-size-sm)] font-bold',
-            selected ? 'text-[var(--color-primary)]' : 'text-[var(--color-text)]'
-          )}
-        >
-          {formatNaira(plan.priceKobo)}
-        </span>
-      </div>
-    </button>
-  );
-}
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -121,6 +74,7 @@ export function DataPurchaseForm() {
   });
 
   const selectedNetwork = watch('network');
+  const selectedCategory = watch('category');
   const selectedPlanId = watch('planId');
 
   const {
@@ -128,6 +82,14 @@ export function DataPurchaseForm() {
     isLoading: plansLoading,
     isError: plansError,
   } = useDataPlans(selectedNetwork ?? '');
+
+  const filteredPlans = React.useMemo(
+    () =>
+      (plans ?? []).filter((plan) =>
+        selectedCategory ? plan.dataPlanCategory === selectedCategory : false
+      ),
+    [plans, selectedCategory]
+  );
 
   function onFormSubmit(values: FormValues) {
     setPendingValues(values);
@@ -164,11 +126,6 @@ export function DataPurchaseForm() {
     }
   }
 
-  function selectPlan(plan: ProductSummary) {
-    setValue('planId', plan.id, { shouldValidate: true });
-    setSelectedPlan(plan);
-  }
-
   const pinSummary = pendingValues && selectedPlan
     ? `${selectedPlan.name} data to ${pendingValues.phone} (${pendingValues.network}) — ${formatNaira(selectedPlan.priceKobo)}`
     : undefined;
@@ -176,36 +133,30 @@ export function DataPurchaseForm() {
   return (
     <>
       <form onSubmit={handleSubmit(onFormSubmit as Parameters<typeof handleSubmit>[0])} className="flex flex-col gap-5" noValidate>
-        {/* Network selector */}
+        {/* Network dropdown */}
         <div className="flex flex-col gap-1.5">
-          <span className="text-[var(--font-size-sm)] font-medium text-[var(--color-text-sub)]">
+          <label
+            htmlFor="data-network"
+            className="text-[var(--font-size-sm)] font-medium text-[var(--color-text-sub)]"
+          >
             Network
-          </span>
-          <div className="grid grid-cols-4 gap-2" role="group" aria-label="Select network">
+          </label>
+          <select
+            id="data-network"
+            value={selectedNetwork ?? ''}
+            onChange={(e) => {
+              setValue('network', e.target.value as Network, { shouldValidate: true });
+              setValue('planId', '', { shouldValidate: false });
+              setSelectedPlan(null);
+            }}
+            aria-invalid={!!errors.network}
+            className="w-full h-11 bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)] rounded-[var(--radius-input)] text-[var(--font-size-base)] px-3 focus-visible:outline-none focus-visible:ring-[var(--focus-ring-width)] focus-visible:ring-[var(--color-primary)] focus-visible:border-[var(--color-primary)]"
+          >
+            <option value="">Select network</option>
             {NETWORKS.map((net) => (
-              <button
-                key={net}
-                type="button"
-                role="radio"
-                aria-checked={selectedNetwork === net}
-                onClick={() => {
-                  setValue('network', net as Network, { shouldValidate: true });
-                  setValue('planId', '', { shouldValidate: false });
-                  setSelectedPlan(null);
-                }}
-                className={cn(
-                  'rounded-[var(--radius-sm)] border py-2.5',
-                  'text-[var(--font-size-sm)] font-medium',
-                  'transition-colors duration-[var(--duration-fast)]',
-                  selectedNetwork === net
-                    ? 'border-[var(--color-primary)] bg-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] text-[var(--color-primary)]'
-                    : 'border-[var(--color-border)] text-[var(--color-text-sub)] hover:border-[var(--color-primary)]'
-                )}
-              >
-                {net}
-              </button>
+              <option key={net} value={net}>{net}</option>
             ))}
-          </div>
+          </select>
           {errors.network && (
             <p role="alert" className="text-[var(--font-size-xs)] text-[var(--color-danger)]">
               {errors.network.message}
@@ -213,42 +164,92 @@ export function DataPurchaseForm() {
           )}
         </div>
 
-        {/* Data plans grid */}
-        {selectedNetwork && (
+        {/* Category dropdown */}
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="data-category"
+            className="text-[var(--font-size-sm)] font-medium text-[var(--color-text-sub)]"
+          >
+            Category
+          </label>
+          <select
+            id="data-category"
+            value={selectedCategory ?? ''}
+            onChange={(e) => {
+              setValue('category', e.target.value as DataPlanCategory, { shouldValidate: true });
+              setValue('planId', '', { shouldValidate: false });
+              setSelectedPlan(null);
+            }}
+            aria-invalid={!!errors.category}
+            className="w-full h-11 bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)] rounded-[var(--radius-input)] text-[var(--font-size-base)] px-3 focus-visible:outline-none focus-visible:ring-[var(--focus-ring-width)] focus-visible:ring-[var(--color-primary)] focus-visible:border-[var(--color-primary)]"
+          >
+            <option value="">Select category</option>
+            {CATEGORIES.map((category) => (
+              <option key={category} value={category}>
+                {DATA_PLAN_CATEGORY_LABELS[category]}
+              </option>
+            ))}
+          </select>
+          {errors.category && (
+            <p role="alert" className="text-[var(--font-size-xs)] text-[var(--color-danger)]">
+              {errors.category.message}
+            </p>
+          )}
+        </div>
+
+        {/* Data plan dropdown */}
+        {selectedNetwork && selectedCategory && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-[var(--font-size-sm)] font-medium text-[var(--color-text-sub)]">
+            <label
+              htmlFor="data-plan"
+              className="text-[var(--font-size-sm)] font-medium text-[var(--color-text-sub)]"
+            >
               Select plan
-            </span>
+            </label>
+            <select
+              id="data-plan"
+              value={selectedPlanId ?? ''}
+              onChange={(e) => {
+                const plan = filteredPlans.find((p) => p.id === e.target.value) ?? null;
+                setValue('planId', e.target.value, { shouldValidate: true });
+                setSelectedPlan(plan);
+              }}
+              disabled={plansLoading || plansError || filteredPlans.length === 0}
+              aria-invalid={!!errors.planId}
+              className="w-full h-11 bg-[var(--color-surface)] text-[var(--color-text)] border border-[var(--color-border)] rounded-[var(--radius-input)] text-[var(--font-size-base)] px-3 focus-visible:outline-none focus-visible:ring-[var(--focus-ring-width)] focus-visible:ring-[var(--color-primary)] focus-visible:border-[var(--color-primary)] disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="">
+                {plansLoading
+                  ? 'Loading plans…'
+                  : plansError
+                    ? 'Failed to load plans'
+                    : filteredPlans.length === 0
+                      ? 'No plans available'
+                      : 'Select data plan'}
+              </option>
+              {filteredPlans.map((plan) => (
+                <option key={plan.id} value={plan.id}>
+                  {plan.name}{plan.validity ? ` (${plan.validity})` : ''} — {formatNaira(plan.priceKobo)}
+                </option>
+              ))}
+            </select>
 
             {plansLoading && (
-              <div className="flex justify-center py-6">
+              <div className="flex justify-center py-2">
                 <Spinner size="sm" className="text-[var(--color-primary)]" />
               </div>
             )}
 
             {plansError && (
-              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)] py-4 text-center">
+              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)] py-2 text-center">
                 Failed to load plans. Try again.
               </p>
             )}
 
-            {!plansLoading && !plansError && plans && plans.length === 0 && (
-              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)] py-4 text-center">
-                No plans available for {selectedNetwork}
+            {!plansLoading && !plansError && filteredPlans.length === 0 && (
+              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)] py-2 text-center">
+                No plans available for {selectedNetwork} ({DATA_PLAN_CATEGORY_LABELS[selectedCategory]})
               </p>
-            )}
-
-            {plans && plans.length > 0 && (
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {plans.map((plan) => (
-                  <PlanCard
-                    key={plan.id}
-                    plan={plan}
-                    selected={selectedPlanId === plan.id}
-                    onSelect={() => selectPlan(plan)}
-                  />
-                ))}
-              </div>
             )}
 
             {errors.planId && (

@@ -97,6 +97,7 @@ model User {
 
   roleAssignments    UserRole[]
   wallet             Wallet?
+  virtualAccount     VirtualAccount?
   transactions       Transaction[]
   notifications      Notification[]
   auditLogs          AuditLog[]
@@ -267,6 +268,32 @@ model LedgerEntry {
   @@index([walletId, createdAt])
   @@index([idempotencyKey])
   @@map("ledger_entries")
+}
+
+model VirtualAccount {
+  id                   String   @id @default(uuid())
+  userId               String   @unique
+  provider             String   @default("monnify")
+  accountReference     String   @unique
+  accountName          String
+  customerEmail        String?
+  customerName         String?
+  accounts             Json     // [{ bankCode, bankName, accountNumber, accountName }]
+  accountNumbers       String[] @default([])
+  primaryBankCode      String?
+  primaryBankName      String?
+  primaryAccountName   String?
+  primaryAccountNumber String?
+  status               String   @default("ACTIVE")
+  contractCode         String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([accountReference])
+  @@index([accountNumbers], type: Gin)
+  @@map("virtual_accounts")
 }
 
 // ── Providers ─────────────────────────────────────────────────────────────────

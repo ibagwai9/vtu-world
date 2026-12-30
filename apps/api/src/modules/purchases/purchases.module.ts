@@ -4,15 +4,18 @@ import { PurchasesController } from './purchases.controller';
 import { PurchasesService } from './purchases.service';
 import { WalletsModule } from '../wallets/wallets.module';
 import { ProvidersModule } from '../providers/providers.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { PurchaseProcessor } from '../../queues/purchase.processor';
 
 @Module({
   imports: [
     WalletsModule,
     ProvidersModule,
+    NotificationsModule,
     BullModule.registerQueue({ name: 'purchases' }),
   ],
   controllers: [PurchasesController],
-  providers: [PurchasesService],
+  providers: [PurchasesService, PurchaseProcessor],
   exports: [PurchasesService],
 })
 export class PurchasesModule {}

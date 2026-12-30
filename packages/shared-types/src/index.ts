@@ -50,7 +50,7 @@ export type LedgerDirection = 'CREDIT' | 'DEBIT';
 export type AuthType = 'BEARER' | 'TOKEN' | 'HEADER' | 'QUERY';
 
 /** Registered adapter keys — must exactly match ProviderRouterService.adapters keys */
-export type AdapterKey = 'vtpass' | 'baxi' | 'adex_dataplug';
+export type AdapterKey = 'vtpass' | 'baxi' | 'adex_dataplug' | 'mysubwallet';
 
 /**
  * Data plan sub-categories — matches the Prisma DataPlanCategory enum.
@@ -214,6 +214,7 @@ export interface UserProfile {
   kycTier: KycTier;
   isActive: boolean;
   createdAt: string;
+  roles?: string[];
 }
 
 export interface UpdateProfileDto {
@@ -249,6 +250,25 @@ export interface FundWalletInitiateResponse {
   paymentUrl: string;
   reference: string;
   amountKobo: number;
+}
+
+export interface VirtualAccountBank {
+  bankCode: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+}
+
+export interface VirtualAccountDto {
+  id: string;
+  provider: string;
+  accountReference: string;
+  accountName: string;
+  customerEmail: string | null;
+  customerName: string | null;
+  accounts: VirtualAccountBank[];
+  status: string;
+  createdAt: string;
 }
 
 // ── Purchase DTOs ─────────────────────────────────────────────────────────────

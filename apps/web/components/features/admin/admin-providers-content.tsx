@@ -43,7 +43,7 @@ import { ALL_ACTION_TYPES, ACTION_TYPE_LABELS } from '@vtu/shared-types';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const ADAPTER_KEYS: AdapterKey[] = ['vtpass', 'baxi', 'adex_dataplug'];
+const ADAPTER_KEYS: AdapterKey[] = ['vtpass', 'baxi', 'adex_dataplug', 'mysubwallet'];
 const AUTH_TYPES: AuthType[] = ['BEARER', 'TOKEN', 'HEADER', 'QUERY'];
 
 const SERVICE_TYPES = ['AIRTIME', 'DATA', 'CABLE', 'ELECTRICITY', 'EDUCATION'] as const;

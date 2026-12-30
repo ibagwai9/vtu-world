@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
+import { BullModule } from '@nestjs/bullmq';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -24,6 +25,20 @@ import { AdminModule } from './modules/admin/admin.module';
 import { AuditLogModule } from './modules/audit-log/audit-log.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { RealtimeGateway } from './gateways/realtime.gateway';
+
+function redisConnection() {
+  const raw = process.env.REDIS_URL || 'redis://127.0.0.1:6379';
+  const url = new URL(raw);
+  const password = process.env.REDIS_PASSWORD || undefined;
+  return {
+    host: url.hostname,
+    port: Number(url.port || 6379),
+    ...(url.username ? { username: decodeURIComponent(url.username) } : {}),
+    ...(password ? { password } : {}),
+    ...(url.password ? { password: decodeURIComponent(url.password) } : {}),
+    ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
+  };
+}
 
 @Module({
   imports: [
@@ -47,6 +62,9 @@ import { RealtimeGateway } from './gateways/realtime.gateway';
 
     // Cron jobs
     ScheduleModule.forRoot(),
+
+    // Background job queue (Redis)
+    BullModule.forRoot({ connection: redisConnection() }),
 
     // Core
     PrismaModule,

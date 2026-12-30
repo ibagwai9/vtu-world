@@ -35,7 +35,7 @@ export const PROVIDER_ACTION_TYPES = [
 export type ProviderActionType = (typeof PROVIDER_ACTION_TYPES)[number];
 
 /** Registered adapter keys — extend as new adapters are coded */
-export const REGISTERED_ADAPTER_KEYS = ['vtpass', 'baxi', 'adex_dataplug'] as const;
+export const REGISTERED_ADAPTER_KEYS = ['vtpass', 'baxi', 'adex_dataplug', 'mysubwallet'] as const;
 export type AdapterKey = (typeof REGISTERED_ADAPTER_KEYS)[number];
 
 @Injectable()

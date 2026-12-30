@@ -86,7 +86,10 @@ export class AuthService {
         ipAddress,
       );
 
-      const user = await this.prisma.user.findUniqueOrThrow({ where: { id: createdUser!.id } });
+      const user = await this.prisma.user.findUniqueOrThrow({
+        where: { id: createdUser!.id },
+        include: { roleAssignments: { include: { role: true } } },
+      });
 
       return {
         ...tokens,
@@ -119,7 +122,10 @@ export class AuthService {
       return { message: 'Code verified. You can now reset your password.' };
     }
 
-    const user = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
+    const user = await this.prisma.user.findUnique({
+      where: { phone: dto.phone },
+      include: { roleAssignments: { include: { role: true } } },
+    });
     if (!user) {
       throw new UnauthorizedException('Invalid phone number or password');
     }
@@ -156,6 +162,7 @@ export class AuthService {
   ): Promise<IssuedTokens & { user: UserProfile }> {
     const user = await this.prisma.user.findUnique({
       where: { phone: dto.phone },
+      include: { roleAssignments: { include: { role: true } } },
     });
 
     if (!user) {
@@ -290,7 +297,15 @@ export class AuthService {
     return { actionToken };
   }
 
-  private toUserProfile(user: { id: string; phone: string; email: string | null; kycTier: string; isActive: boolean; createdAt: Date }): UserProfile {
+  private toUserProfile(user: {
+    id: string;
+    phone: string;
+    email: string | null;
+    kycTier: string;
+    isActive: boolean;
+    createdAt: Date;
+    roleAssignments?: Array<{ role: { name: string } }>;
+  }): UserProfile {
     return {
       id: user.id,
       phone: user.phone,
@@ -298,6 +313,7 @@ export class AuthService {
       kycTier: user.kycTier as UserProfile['kycTier'],
       isActive: user.isActive,
       createdAt: user.createdAt.toISOString(),
+      roles: (user.roleAssignments ?? []).map((ra) => ra.role.name),
     };
   }
 }

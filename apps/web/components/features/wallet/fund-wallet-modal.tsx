@@ -1,16 +1,12 @@
 /**
- * FundWalletModal — bottom sheet on mobile, centered dialog on desktop
- * User enters amount → API returns payment URL → redirect to payment gateway
- * Idempotency key generated per submission to prevent duplicate charges.
+ * FundWalletModal — bottom sheet on mobile, centered dialog on desktop.
+ * Shows the user's dedicated Monnify virtual account for bank transfer funding.
  */
 
 'use client';
 
 import * as React from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { Banknote } from 'lucide-react';
+import { Check, Copy, CreditCard, Landmark, RefreshCw } from 'lucide-react';
 
 import {
   Dialog,
@@ -21,35 +17,11 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/components/ui/toast';
-import { useFundWallet } from '@/lib/hooks/use-wallet';
-import { formatNaira } from '@/lib/utils';
+import { useFundWallet, useVirtualAccount, walletKeys } from '@/lib/hooks/use-wallet';
 import { safeUuid } from '@/lib/uuid';
-
-// ── Schema ────────────────────────────────────────────────────────────────────
-
-// Minimum ₦100 (10000 kobo), maximum ₦1,000,000 (100,000,000 kobo)
-const schema = z.object({
-  amountNaira: z
-    .string()
-    .min(1, 'Amount is required')
-    .refine((v) => {
-      const n = parseFloat(v.replace(/,/g, ''));
-      return !isNaN(n) && n >= 100;
-    }, 'Minimum amount is ₦100')
-    .refine((v) => {
-      const n = parseFloat(v.replace(/,/g, ''));
-      return n <= 1_000_000;
-    }, 'Maximum amount is ₦1,000,000'),
-});
-
-type FormValues = z.infer<typeof schema>;
-
-// ── Quick amounts ─────────────────────────────────────────────────────────────
-
-const QUICK_AMOUNTS = [500, 1000, 2000, 5000, 10000, 20000] as const;
-
-// ── Component ─────────────────────────────────────────────────────────────────
+import { useQueryClient } from '@tanstack/react-query';
 
 interface FundWalletModalProps {
   open: boolean;
@@ -58,103 +30,222 @@ interface FundWalletModalProps {
 
 export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
+  const [amountNaira, setAmountNaira] = React.useState('');
   const fundMutation = useFundWallet();
 
   const {
-    register,
-    handleSubmit,
-    setValue,
-    watch,
-    reset,
-    formState: { errors },
-  } = useForm<FormValues>({
-    resolver: zodResolver(schema),
-    defaultValues: { amountNaira: '' },
-  });
+    data: virtualAccount,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isFetching,
+  } = useVirtualAccount(open);
 
-  const amountNaira = watch('amountNaira');
+  React.useEffect(() => {
+    if (open) {
+      setCopiedKey(null);
+      setAmountNaira('');
+      fundMutation.reset();
+      void queryClient.invalidateQueries({ queryKey: walletKeys.balance() });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, queryClient]);
 
-  // Preview in kobo → Naira
-  const parsedNaira = parseFloat(amountNaira?.replace(/,/g, '') ?? '');
-  const amountKobo = isNaN(parsedNaira) ? 0 : Math.round(parsedNaira * 100);
-
-  function handleClose() {
-    reset();
-    onClose();
-  }
-
-  async function onSubmit(values: FormValues) {
-    const naira = parseFloat(values.amountNaira.replace(/,/g, ''));
-    const kobo = Math.round(naira * 100);
-
+  async function payWithPaystack() {
+    const naira = Number(amountNaira);
+    if (!Number.isFinite(naira) || naira < 500 || naira > 500000) {
+      toast({
+        title: 'Enter an amount from ₦500 to ₦500,000',
+        variant: 'danger',
+      });
+      return;
+    }
     try {
       const result = await fundMutation.mutateAsync({
-        amountKobo: kobo,
+        amountKobo: Math.round(naira * 100),
         idempotencyKey: safeUuid(),
       });
-
-      // Redirect to payment gateway
       window.location.href = result.paymentUrl;
-      handleClose();
     } catch (err) {
       toast({
-        title: 'Fund wallet failed',
-        description: err instanceof Error ? err.message : 'Please try again',
+        title: 'Could not start payment',
+        description: err instanceof Error ? err.message : 'Please try again.',
         variant: 'danger',
       });
     }
   }
 
+  async function copyAccount(accountNumber: string, key: string) {
+    try {
+      await navigator.clipboard.writeText(accountNumber);
+      setCopiedKey(key);
+      toast({ title: 'Account number copied', variant: 'success' });
+      window.setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 2000);
+    } catch {
+      toast({
+        title: 'Copy failed',
+        description: 'Long-press the account number to copy it manually.',
+        variant: 'danger',
+      });
+    }
+  }
+
+  async function refreshBalance() {
+    await Promise.all([
+      refetch(),
+      queryClient.invalidateQueries({ queryKey: walletKeys.balance() }),
+    ]);
+    toast({ title: 'Balance refreshed', variant: 'success' });
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Fund Wallet</DialogTitle>
           <DialogDescription>
-            Enter an amount to add to your wallet via Paystack
+            Transfer to your dedicated NGN account below. Your wallet is credited automatically after payment.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-5 mt-2">
-          {/* Quick amounts */}
-          <div className="grid grid-cols-3 gap-2">
-            {QUICK_AMOUNTS.map((amt) => (
-              <button
-                key={amt}
-                type="button"
-                onClick={() => setValue('amountNaira', String(amt), { shouldValidate: true })}
-                className={[
-                  'rounded-[var(--radius-sm)] border px-3 py-2.5',
-                  'text-[var(--font-size-sm)] font-medium',
-                  'transition-colors duration-[var(--duration-fast)]',
-                  amountNaira === String(amt)
-                    ? 'border-[var(--color-primary)] bg-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] text-[var(--color-primary)]'
-                    : 'border-[var(--color-border)] text-[var(--color-text-sub)] hover:border-[var(--color-primary)]',
-                ].join(' ')}
-              >
-                {formatNaira(amt * 100)}
-              </button>
-            ))}
-          </div>
-
-          {/* Custom amount */}
-          <Input
-            label="Custom amount (₦)"
-            type="text"
-            inputMode="decimal"
-            placeholder="e.g. 3500"
-            startAdornment={<Banknote className="h-4 w-4" aria-hidden="true" />}
-            error={errors.amountNaira?.message}
-            {...register('amountNaira')}
-          />
-
-          {/* Summary */}
-          {amountKobo > 0 && (
-            <div className="flex justify-between items-center rounded-[var(--radius-sm)] bg-[var(--color-surface-2)] px-4 py-3">
-              <span className="text-[var(--font-size-sm)] text-[var(--color-muted)]">You&apos;re funding</span>
-              <span className="font-semibold text-[var(--color-text)]">{formatNaira(amountKobo)}</span>
+        <div className="flex flex-col gap-4 mt-2">
+          {isLoading && (
+            <div className="flex flex-col items-center justify-center gap-3 py-10">
+              <Spinner className="text-[var(--color-primary)]" />
+              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
+                Preparing your dedicated account…
+              </p>
             </div>
           )}
+
+          {isError && !isLoading && (
+            <div className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
+              <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                Bank transfer account is not available right now
+              </p>
+              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
+                Use card or bank payment below, or try again later.
+                {error instanceof Error && !/not configured/i.test(error.message) ? ` (${error.message})` : ''}
+              </p>
+              <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </div>
+          )}
+
+          {virtualAccount && (
+            <>
+              {virtualAccount.accounts.length > 1 && (
+                <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
+                  You can transfer to any of your accounts below.
+                </p>
+              )}
+
+              <div className="flex flex-col gap-3">
+                {virtualAccount.accounts.map((account, index) => {
+                  const key = `${account.bankCode}-${account.accountNumber}`;
+                  const copied = copiedKey === key;
+                  return (
+                    <div
+                      key={key}
+                      className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] text-[var(--color-primary)]">
+                            <Landmark className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                              {account.bankName}
+                            </p>
+                            <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                              Dedicated virtual account
+                            </p>
+                          </div>
+                        </div>
+                        {index === 0 && virtualAccount.accounts.length > 1 && (
+                          <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] px-2 py-0.5 text-[var(--font-size-xs)] font-medium text-[var(--color-primary)]">
+                            Primary
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">Account number</p>
+                          <p className="font-mono text-[var(--font-size-xl)] font-bold tracking-wide text-[var(--color-text)]">
+                            {account.accountNumber}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void copyAccount(account.accountNumber, key)}
+                          aria-label={`Copy ${account.bankName} account number`}
+                        >
+                          {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                          {copied ? 'Copied' : 'Copy'}
+                        </Button>
+                      </div>
+
+                      <div>
+                        <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">Account name</p>
+                        <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                          {account.accountName}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                Send only NGN bank transfers. Funding reflects automatically once Monnify confirms the payment.
+              </p>
+            </>
+          )}
+
+          <div className="flex flex-col gap-3 border-t border-[var(--color-border)] pt-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] text-[var(--color-primary)]">
+                <CreditCard className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                  Pay with card or bank
+                </p>
+                <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                  Secured by Paystack. Minimum ₦500.
+                </p>
+              </div>
+            </div>
+
+            <Input
+              label="Amount (₦)"
+              type="number"
+              inputMode="numeric"
+              min={500}
+              max={500000}
+              placeholder="500"
+              value={amountNaira}
+              onChange={(event) => setAmountNaira(event.target.value)}
+            />
+
+            <Button
+              type="button"
+              size="lg"
+              className="w-full"
+              loading={fundMutation.isPending}
+              onClick={() => void payWithPaystack()}
+            >
+              Continue to payment
+            </Button>
+          </div>
 
           <div className="flex gap-3 mt-1">
             <Button
@@ -162,20 +253,17 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
               variant="secondary"
               size="lg"
               className="flex-1"
-              onClick={handleClose}
+              loading={isFetching}
+              onClick={() => void refreshBalance()}
             >
-              Cancel
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Refresh
             </Button>
-            <Button
-              type="submit"
-              size="lg"
-              className="flex-1"
-              loading={fundMutation.isPending}
-            >
-              Proceed
+            <Button type="button" size="lg" className="flex-1" onClick={onClose}>
+              Done
             </Button>
           </div>
-        </form>
+        </div>
       </DialogContent>
     </Dialog>
   );
