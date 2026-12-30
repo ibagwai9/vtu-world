@@ -16,8 +16,24 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
-import { useMutation } from '@tanstack/react-query';
+import { Spinner } from '@/components/ui/spinner';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
+import type { UserProfile } from '@vtu/shared-types';
+
+function usePinStatus() {
+  return useQuery<UserProfile, Error>({
+    queryKey: ['users', 'me'],
+    queryFn: async () => {
+      const res = await apiClient.get<UserProfile>('/users/me');
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to load PIN status');
+      }
+      return res.data;
+    },
+    staleTime: 0,
+  });
+}
 
 // ── Hooks ─────────────────────────────────────────────────────────────────────
 
@@ -55,9 +71,9 @@ const PinInput = React.forwardRef<HTMLInputElement, PinInputProps>(
         label={label}
         type={visible ? 'text' : 'password'}
         inputMode="numeric"
-        maxLength={6}
+        maxLength={4}
         autoComplete="off"
-        placeholder="••••••"
+        placeholder="••••"
         error={error}
         endAdornment={
           <button
@@ -81,8 +97,8 @@ const PinInput = React.forwardRef<HTMLInputElement, PinInputProps>(
 // ── Set PIN form ──────────────────────────────────────────────────────────────
 
 const setPinSchema = z.object({
-  pin: z.string().length(6, 'PIN must be exactly 6 digits').regex(/^\d{6}$/, 'PIN must contain only digits'),
-  confirmPin: z.string().length(6, 'Confirm your PIN'),
+  pin: z.string().length(4, 'PIN must be exactly 4 digits').regex(/^\d{4}$/, 'PIN must contain only digits'),
+  confirmPin: z.string().length(4, 'Confirm your PIN'),
 }).refine((d) => d.pin === d.confirmPin, {
   message: 'PINs do not match',
   path: ['confirmPin'],
@@ -93,6 +109,7 @@ type SetPinForm = z.infer<typeof setPinSchema>;
 function SetPinSection() {
   const setPin = useSetPin();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { register, handleSubmit, reset, formState: { errors } } = useForm<SetPinForm>({
     resolver: zodResolver(setPinSchema),
   });
@@ -102,6 +119,7 @@ function SetPinSection() {
       await setPin.mutateAsync(values.pin);
       toast({ title: 'Transaction PIN set successfully', variant: 'success' });
       reset();
+      void queryClient.invalidateQueries({ queryKey: ['users', 'me'] });
     } catch (err) {
       toast({
         title: 'Failed to set PIN',
@@ -121,7 +139,7 @@ function SetPinSection() {
           </h2>
         </div>
         <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
-          Set a 6-digit PIN to authorise all purchases. Keep it secret.
+          Set a 4-digit PIN to authorise all purchases. Keep it secret.
         </p>
 
         <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4" noValidate>
@@ -147,9 +165,9 @@ function SetPinSection() {
 // ── Change PIN form ───────────────────────────────────────────────────────────
 
 const changePinSchema = z.object({
-  currentPin: z.string().length(6, 'Enter your current 6-digit PIN').regex(/^\d{6}$/),
-  newPin: z.string().length(6, 'PIN must be exactly 6 digits').regex(/^\d{6}$/, 'PIN must contain only digits'),
-  confirmNewPin: z.string().length(6, 'Confirm your new PIN'),
+  currentPin: z.string().length(4, 'Enter your current 4-digit PIN').regex(/^\d{4}$/),
+  newPin: z.string().length(4, 'PIN must be exactly 4 digits').regex(/^\d{4}$/, 'PIN must contain only digits'),
+  confirmNewPin: z.string().length(4, 'Confirm your new PIN'),
 }).refine((d) => d.newPin === d.confirmNewPin, {
   message: 'New PINs do not match',
   path: ['confirmNewPin'],
@@ -163,6 +181,7 @@ type ChangePinForm = z.infer<typeof changePinSchema>;
 function ChangePinSection() {
   const changePin = useChangePin();
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { register, handleSubmit, reset, formState: { errors } } = useForm<ChangePinForm>({
     resolver: zodResolver(changePinSchema),
   });
@@ -172,6 +191,7 @@ function ChangePinSection() {
       await changePin.mutateAsync({ currentPin: values.currentPin, newPin: values.newPin });
       toast({ title: 'PIN changed successfully', variant: 'success' });
       reset();
+      void queryClient.invalidateQueries({ queryKey: ['users', 'me'] });
     } catch (err) {
       toast({
         title: 'Failed to change PIN',
@@ -219,10 +239,32 @@ function ChangePinSection() {
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function SettingsContent() {
+  const { data: profile, isLoading, isError, refetch } = usePinStatus();
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-10">
+        <Spinner size="md" className="text-[var(--color-primary)]" />
+      </div>
+    );
+  }
+
+  if (isError || !profile) {
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
+        <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
+          Could not check your PIN status. Please try again.
+        </p>
+        <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
-      <SetPinSection />
-      <ChangePinSection />
+      {profile.hasPin ? <ChangePinSection /> : <SetPinSection />}
     </div>
   );
 }

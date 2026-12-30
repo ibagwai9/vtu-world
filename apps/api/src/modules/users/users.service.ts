@@ -34,6 +34,7 @@ export class UsersService {
       isActive: user.isActive,
       createdAt: user.createdAt.toISOString(),
       roles: user.roleAssignments.map((ra) => ra.role.name),
+      hasPin: Boolean(user.pinHash),
     };
   }
 
@@ -52,6 +53,7 @@ export class UsersService {
       kycTier: updated.kycTier,
       isActive: updated.isActive,
       createdAt: updated.createdAt.toISOString(),
+      hasPin: Boolean(updated.pinHash),
     };
   }
 }

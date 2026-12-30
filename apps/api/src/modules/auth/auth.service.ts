@@ -372,6 +372,7 @@ export class AuthService {
     kycTier: string;
     isActive: boolean;
     createdAt: Date;
+    pinHash?: string | null;
     roleAssignments?: Array<{ role: { name: string } }>;
   }): UserProfile {
     return {
@@ -382,6 +383,7 @@ export class AuthService {
       isActive: user.isActive,
       createdAt: user.createdAt.toISOString(),
       roles: (user.roleAssignments ?? []).map((ra) => ra.role.name),
+      hasPin: Boolean(user.pinHash),
     };
   }
 }

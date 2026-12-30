@@ -227,6 +227,7 @@ export interface UserProfile {
   isActive: boolean;
   createdAt: string;
   roles?: string[];
+  hasPin?: boolean;
 }
 
 export interface UpdateProfileDto {
