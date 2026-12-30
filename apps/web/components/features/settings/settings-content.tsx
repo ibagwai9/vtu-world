@@ -20,6 +20,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import type { UserProfile } from '@vtu/shared-types';
+import { ResetPinModal } from './reset-pin-modal';
 
 function usePinStatus() {
   return useQuery<UserProfile, Error>({
@@ -182,6 +183,7 @@ function ChangePinSection() {
   const changePin = useChangePin();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [resetOpen, setResetOpen] = React.useState(false);
   const { register, handleSubmit, reset, formState: { errors } } = useForm<ChangePinForm>({
     resolver: zodResolver(changePinSchema),
   });
@@ -227,10 +229,21 @@ function ChangePinSection() {
             error={errors.confirmNewPin?.message}
             {...register('confirmNewPin')}
           />
-          <Button type="submit" loading={changePin.isPending} className="w-full sm:w-auto sm:self-start">
-            Change PIN
-          </Button>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Button type="submit" loading={changePin.isPending} className="w-full sm:w-auto">
+              Change PIN
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full sm:w-auto"
+              onClick={() => setResetOpen(true)}
+            >
+              Forgot PIN?
+            </Button>
+          </div>
         </form>
+        <ResetPinModal open={resetOpen} onClose={() => setResetOpen(false)} />
       </CardContent>
     </Card>
   );

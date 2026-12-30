@@ -208,6 +208,19 @@ export interface ResetPasswordResponse {
   message: string;
 }
 
+export interface VerifyPinResetResponse {
+  pinResetToken: string;
+}
+
+export interface ResetPinRequest {
+  pinResetToken: string;
+  pin: string;
+}
+
+export interface ResetPinResponse {
+  message: string;
+}
+
 export interface SetPinDto {
   pin: string; // 4 digits
 }

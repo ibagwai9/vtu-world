@@ -15,7 +15,7 @@ import { randomUUID } from 'crypto';
 import type { RegisterDto } from './dto/register.dto';
 import type { OtpVerifyDto } from './dto/otp.dto';
 import type { LoginDto, RefreshTokenDto } from './dto/login.dto';
-import type { SetPinDto, ChangePinDto, VerifyPinDto } from './dto/pin.dto';
+import type { SetPinDto, ChangePinDto, VerifyPinDto, VerifyPinResetDto, ResetPinDto } from './dto/pin.dto';
 import type { ResetPasswordDto } from './dto/reset-password.dto';
 import type { UserProfile } from '@vtu/shared-types';
 
@@ -265,6 +265,74 @@ export class AuthService {
   private resetTokenSecret(): string {
     const base = process.env.JWT_SECRET ?? 'CHANGE_THIS_IN_PRODUCTION';
     return `${base}:password_reset`;
+  }
+
+  private pinResetSecret(): string {
+    const base = process.env.JWT_SECRET ?? 'CHANGE_THIS_IN_PRODUCTION';
+    return `${base}:pin_reset`;
+  }
+
+  /** Send a reset-PIN OTP to the signed-in user's own phone number. */
+  async requestPinReset(userId: string): Promise<{ message: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { phone: true, isSuspended: true },
+    });
+    if (!user) throw new BadRequestException('Account not found');
+    if (user.isSuspended) {
+      throw new ForbiddenException('Your account has been suspended. Please contact support.');
+    }
+    await this.otp.generateAndSend(user.phone, 'reset_pin');
+    return { message: 'Verification code sent to your phone.' };
+  }
+
+  /** Verify the OTP and issue a short-lived token for setting a new PIN. */
+  async verifyPinReset(
+    userId: string,
+    dto: VerifyPinResetDto,
+  ): Promise<{ pinResetToken: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { phone: true, isSuspended: true },
+    });
+    if (!user) throw new BadRequestException('Account not found');
+    if (user.isSuspended) {
+      throw new ForbiddenException('Your account has been suspended. Please contact support.');
+    }
+
+    await this.otp.verify(user.phone, dto.code, 'reset_pin');
+
+    const pinResetToken = this.jwt.sign(
+      { sub: userId, phone: user.phone, purpose: 'pin_reset', jti: randomUUID() },
+      { secret: this.pinResetSecret(), expiresIn: '10m' },
+    );
+    return { pinResetToken };
+  }
+
+  /** Set a new PIN using the token from verifyPinReset. */
+  async resetPin(userId: string, dto: ResetPinDto): Promise<{ message: string }> {
+    let payload: { sub?: string; phone?: string; purpose?: string };
+    try {
+      payload = this.jwt.verify(dto.pinResetToken, { secret: this.pinResetSecret() });
+    } catch {
+      throw new BadRequestException('Reset session is invalid or expired. Please request a new code.');
+    }
+    if (payload.purpose !== 'pin_reset' || payload.sub !== userId) {
+      throw new BadRequestException('Reset session is invalid or expired. Please request a new code.');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, isSuspended: true },
+    });
+    if (!user) throw new BadRequestException('Account not found');
+    if (user.isSuspended) {
+      throw new ForbiddenException('Your account has been suspended. Please contact support.');
+    }
+
+    const pinHash = await argon2.hash(dto.pin);
+    await this.prisma.user.update({ where: { id: userId }, data: { pinHash } });
+    return { message: 'PIN updated successfully.' };
   }
 
   async refreshTokens(dto: RefreshTokenDto): Promise<IssuedTokens> {

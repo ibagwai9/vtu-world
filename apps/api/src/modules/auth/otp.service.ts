@@ -13,7 +13,7 @@ export class OtpService {
 
   async generateAndSend(
     phone: string,
-    purpose: 'register' | 'login' | 'reset_password',
+    purpose: 'register' | 'login' | 'reset_password' | 'reset_pin',
   ): Promise<void> {
     // Invalidate any existing OTPs for this phone+purpose
     await this.prisma.otpCode.updateMany({
@@ -44,7 +44,7 @@ export class OtpService {
   async verify(
     phone: string,
     code: string,
-    purpose: 'register' | 'login' | 'reset_password',
+    purpose: 'register' | 'login' | 'reset_password' | 'reset_pin',
   ): Promise<void> {
     const otpRecord = await this.prisma.otpCode.findFirst({
       where: { phone, purpose, usedAt: null },

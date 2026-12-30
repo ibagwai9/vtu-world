@@ -14,7 +14,13 @@ import { OtpService } from './otp.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto, RefreshTokenDto } from './dto/login.dto';
 import { OtpRequestDto, OtpVerifyDto } from './dto/otp.dto';
-import { SetPinDto, ChangePinDto, VerifyPinDto } from './dto/pin.dto';
+import {
+  SetPinDto,
+  ChangePinDto,
+  VerifyPinDto,
+  VerifyPinResetDto,
+  ResetPinDto,
+} from './dto/pin.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Public } from '../../common/decorators/public.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -126,6 +132,42 @@ export class AuthController {
     @Body() dto: ChangePinDto,
   ) {
     return this.auth.changePin(user.sub, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('pin/reset/request')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Send a PIN reset OTP to the signed-in user\'s phone' })
+  requestPinReset(@CurrentUser() user: { sub: string }) {
+    return this.auth.requestPinReset(user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('pin/reset/verify')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Verify PIN reset OTP and get a short-lived reset token' })
+  verifyPinReset(
+    @CurrentUser() user: { sub: string },
+    @Body() dto: VerifyPinResetDto,
+  ) {
+    return this.auth.verifyPinReset(user.sub, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('pin/reset')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Set a new PIN using the reset token from OTP verification' })
+  resetPin(
+    @CurrentUser() user: { sub: string },
+    @Body() dto: ResetPinDto,
+  ) {
+    return this.auth.resetPin(user.sub, dto);
   }
 
   @UseGuards(JwtAuthGuard)
