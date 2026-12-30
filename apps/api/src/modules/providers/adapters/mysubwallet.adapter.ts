@@ -371,10 +371,10 @@ export class MySubWalletAdapter implements ProviderAdapter {
     return 'failed';
   }
 
+  /** MySubWallet expects an 11-digit local phone number, e.g. 07035384184. */
   private normalizePhone(raw: string): string {
     const digits = raw.replace(/\D/g, '');
-    if (digits.startsWith('234')) return digits;
-    if (digits.startsWith('0')) return `234${digits.slice(1)}`;
+    if (digits.startsWith('234') && digits.length === 13) return `0${digits.slice(3)}`;
     return digits;
   }
 
