@@ -80,10 +80,16 @@ export function OtpForm() {
 
   async function handleSubmit(code: string) {
     try {
-      await verifyMutation.mutateAsync({ phone, code, purpose });
+      const result = await verifyMutation.mutateAsync({ phone, code, purpose });
 
       if (purpose === 'reset_password') {
-        router.push('/profile?action=set-pin');
+        const resetToken = 'resetToken' in result ? result.resetToken : undefined;
+        if (!resetToken) {
+          throw new Error('Could not start password reset. Please request a new code.');
+        }
+        // Pass the short-lived reset token to the reset page via session storage
+        sessionStorage.setItem('zenvtu_reset_token', resetToken);
+        router.push(`/reset-password?phone=${encodeURIComponent(phone)}`);
       } else {
         router.replace('/dashboard');
       }

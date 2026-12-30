@@ -17,6 +17,8 @@ import type {
   OtpRequestDto,
   OtpVerifyDto,
   OtpVerifyResponse,
+  ResetPasswordDto,
+  ResetPasswordResponse,
 } from '@vtu/shared-types';
 
 /** Register returns tokens in development, or a message when an OTP is required. */
@@ -148,6 +150,20 @@ export function useRequestOtp() {
       if (res.error) {
         throw new Error(res.error.message ?? 'Failed to send OTP');
       }
+    },
+  });
+}
+
+// ── useResetPassword ──────────────────────────────────────────────────────────
+
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: async (dto: ResetPasswordDto) => {
+      const res = await apiClient.post<ResetPasswordResponse>('/auth/password/reset', dto);
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Password reset failed');
+      }
+      return res.data;
     },
   });
 }

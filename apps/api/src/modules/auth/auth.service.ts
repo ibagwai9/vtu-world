@@ -16,6 +16,7 @@ import type { RegisterDto } from './dto/register.dto';
 import type { OtpVerifyDto } from './dto/otp.dto';
 import type { LoginDto, RefreshTokenDto } from './dto/login.dto';
 import type { SetPinDto, ChangePinDto, VerifyPinDto } from './dto/pin.dto';
+import type { ResetPasswordDto } from './dto/reset-password.dto';
 import type { UserProfile } from '@vtu/shared-types';
 
 const PIN_MAX_ATTEMPTS = 5;
@@ -115,11 +116,30 @@ export class AuthService {
     deviceId?: string,
     deviceName?: string,
     ipAddress?: string,
-  ): Promise<(IssuedTokens & { user: UserProfile }) | { message: string }> {
+  ): Promise<(IssuedTokens & { user: UserProfile }) | { message: string; resetToken?: string }> {
     await this.otp.verify(dto.phone, dto.code, dto.purpose);
 
     if (dto.purpose === 'reset_password') {
-      return { message: 'Code verified. You can now reset your password.' };
+      const user = await this.prisma.user.findUnique({
+        where: { phone: dto.phone },
+        select: { id: true, phone: true, isSuspended: true },
+      });
+      if (!user) {
+        throw new BadRequestException('No account found for this phone number');
+      }
+      if (user.isSuspended) {
+        throw new ForbiddenException(
+          'Your account has been suspended. Please contact support.',
+        );
+      }
+      const resetToken = this.jwt.sign(
+        { sub: user.id, phone: user.phone, purpose: 'password_reset', jti: randomUUID() },
+        { secret: this.resetTokenSecret(), expiresIn: '10m' },
+      );
+      return {
+        message: 'Code verified. You can now set a new password.',
+        resetToken,
+      };
     }
 
     const user = await this.prisma.user.findUnique({
@@ -197,6 +217,54 @@ export class AuthService {
       ...issued,
       user: this.toUserProfile(user),
     };
+  }
+
+  async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
+    let payload: { sub?: string; phone?: string; purpose?: string };
+    try {
+      payload = this.jwt.verify(dto.resetToken, { secret: this.resetTokenSecret() });
+    } catch {
+      throw new BadRequestException(
+        'Reset link is invalid or expired. Please request a new code.',
+      );
+    }
+
+    if (payload.purpose !== 'password_reset' || payload.phone !== dto.phone || !payload.sub) {
+      throw new BadRequestException(
+        'Reset link is invalid or expired. Please request a new code.',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, phone: true, isSuspended: true },
+    });
+    if (!user || user.phone !== dto.phone) {
+      throw new BadRequestException(
+        'Reset link is invalid or expired. Please request a new code.',
+      );
+    }
+    if (user.isSuspended) {
+      throw new ForbiddenException(
+        'Your account has been suspended. Please contact support.',
+      );
+    }
+
+    const passwordHash = await argon2.hash(dto.password);
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    // Sign out all existing sessions after a password reset
+    await this.tokens.revokeFamily(user.id);
+
+    return { message: 'Password updated. You can now sign in.' };
+  }
+
+  private resetTokenSecret(): string {
+    const base = process.env.JWT_SECRET ?? 'CHANGE_THIS_IN_PRODUCTION';
+    return `${base}:password_reset`;
   }
 
   async refreshTokens(dto: RefreshTokenDto): Promise<IssuedTokens> {

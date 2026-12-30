@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { ForgotPasswordForm } from '@/components/features/auth/forgot-password-form';
 import { pageMetadata } from '@/lib/seo/site';
 
 export const metadata: Metadata = pageMetadata({
@@ -18,7 +19,7 @@ export default function ForgotPasswordPage() {
           Enter your phone number to receive a reset code
         </p>
       </div>
-      {/* TODO: ForgotPasswordForm */}
+      <ForgotPasswordForm />
     </section>
   );
 }

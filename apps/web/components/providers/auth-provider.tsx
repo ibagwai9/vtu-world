@@ -17,7 +17,7 @@ import { apiClient } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/stores/auth.store';
 import type { UserProfile } from '@vtu/shared-types';
 
-const PUBLIC_AUTH_PATHS = ['/login', '/register', '/forgot-password', '/otp'];
+const PUBLIC_AUTH_PATHS = ['/login', '/register', '/forgot-password', '/otp', '/reset-password'];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
