@@ -62,10 +62,11 @@ export class WalletsController {
   async handleWebhook(
     @Req() req: RawBodyRequest<Request>,
     @Headers('x-paystack-signature') signature: string,
+    @Headers('paystack-signature') newSignature?: string,
   ) {
     const rawBody = req.rawBody;
     if (!rawBody) return { received: true };
-    await this.wallets.processWebhook(rawBody, signature);
+    await this.wallets.processWebhook(rawBody, signature, newSignature);
     return { received: true };
   }
 

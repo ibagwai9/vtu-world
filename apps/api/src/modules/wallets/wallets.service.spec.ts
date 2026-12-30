@@ -210,6 +210,39 @@ describe('WalletsService Paystack webhook', () => {
     delete process.env.PAYSTACK_SECRET_KEY;
   });
 
+  it('accepts the new paystack-signature header signed over t.body', async () => {
+    process.env.PAYSTACK_WEBHOOK_SECRET = 'whsec_spec_key';
+    const { service, prisma } = setup({ userId: 'user-1', accountReference: 'zenvtu_CUS_2' });
+    const body = Buffer.from(
+      JSON.stringify({
+        event: 'charge.success',
+        data: {
+          reference: 'dva-ref-5',
+          amount: 30000,
+          status: 'success',
+          channel: 'dedicated_nuban',
+          authorization: { receiver_bank_account_number: '9790671500' },
+        },
+      }),
+    );
+    const timestamp = '1798647582';
+    const hmac = crypto
+      .createHmac('sha512', 'whsec_spec_key')
+      .update(Buffer.concat([Buffer.from(`${timestamp}.`, 'utf8'), body]))
+      .digest('hex');
+    const newHeader = `t=${timestamp},v1=whk_test:${hmac}`;
+
+    await service.processWebhook(body, undefined as unknown as string, newHeader);
+
+    expect(prisma.ledgerEntry.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        amountKobo: BigInt(30_000),
+        idempotencyKey: 'paystack:dva-ref-5',
+      }),
+    });
+    process.env.PAYSTACK_WEBHOOK_SECRET = secret;
+  });
+
   it('rejects a signature that matches neither configured key', async () => {
     const { service, prisma } = setup(null);
     const { body } = signedCharge({ reference: 'dva-ref-4', amount: 100, status: 'success' });

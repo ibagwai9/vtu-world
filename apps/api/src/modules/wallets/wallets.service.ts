@@ -123,6 +123,52 @@ export class WalletsService {
   }
 
   /**
+   * Paystack webhook signature check.
+   * New header `paystack-signature: t=<ts>,v1=<keyId>:<hmac>` signs `${t}.${body}`
+   * with SHA-512 HMAC (webhook signing secret). Legacy `x-paystack-signature`
+   * is a plain SHA-512 HMAC of the body (webhook secret or secret key).
+   */
+  private verifyWebhookSignature(
+    rawBody: Buffer,
+    legacySignature: string | undefined,
+    newSignature: string | undefined,
+  ): boolean {
+    const secrets = [
+      process.env.PAYSTACK_WEBHOOK_SECRET ?? '',
+      process.env.PAYSTACK_SECRET_KEY ?? '',
+    ].filter((value) => value.length > 0);
+    if (secrets.length === 0) return false;
+
+    const matches = (givenHex: string, message: Buffer): boolean => {
+      const given = givenHex.trim().toLowerCase();
+      if (!given) return false;
+      return secrets.some((secret) => {
+        const expected = crypto.createHmac('sha512', secret).update(message).digest('hex');
+        const a = Buffer.from(expected, 'utf8');
+        const b = Buffer.from(given, 'utf8');
+        return a.length === b.length && crypto.timingSafeEqual(a, b);
+      });
+    };
+
+    if (newSignature) {
+      const parts = newSignature.split(',').reduce<Record<string, string>>((acc, part) => {
+        const idx = part.indexOf('=');
+        if (idx > 0) acc[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+        return acc;
+      }, {});
+      const timestamp = parts.t;
+      const v1 = parts.v1;
+      const hmacHex = v1?.includes(':') ? v1.slice(v1.indexOf(':') + 1) : v1;
+      if (timestamp && hmacHex) {
+        const signed = Buffer.concat([Buffer.from(`${timestamp}.`, 'utf8'), rawBody]);
+        if (matches(hmacHex, signed)) return true;
+      }
+    }
+
+    return legacySignature ? matches(legacySignature, rawBody) : false;
+  }
+
+  /**
    * Monnify webhook for successful reserved-account transfers.
    * Signature: HMAC-SHA512 of the raw request body using the Monnify secret key.
    */
@@ -317,22 +363,12 @@ export class WalletsService {
     };
   }
 
-  async processWebhook(rawBody: Buffer, signature: string): Promise<void> {
-    // Verify Paystack HMAC-SHA512 signature. Paystack signs with the account
-    // secret key; the webhook signing secret is also accepted when configured.
-    const candidates = [
-      process.env.PAYSTACK_WEBHOOK_SECRET ?? '',
-      process.env.PAYSTACK_SECRET_KEY ?? '',
-    ].filter((value) => value.length > 0);
-    const given = (signature ?? '').trim().toLowerCase();
-    const valid = candidates.some((secret) => {
-      const expected = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
-      const a = Buffer.from(expected, 'utf8');
-      const b = Buffer.from(given, 'utf8');
-      return a.length === b.length && crypto.timingSafeEqual(a, b);
-    });
-
-    if (!valid) {
+  async processWebhook(
+    rawBody: Buffer,
+    signature: string,
+    newSignature?: string,
+  ): Promise<void> {
+    if (!this.verifyWebhookSignature(rawBody, signature, newSignature)) {
       this.logger.warn('Webhook signature verification failed');
       throw new UnprocessableEntityException('Invalid webhook signature');
     }
