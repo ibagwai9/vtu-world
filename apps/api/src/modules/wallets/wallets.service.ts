@@ -11,6 +11,7 @@ import * as crypto from 'crypto';
 import axios from 'axios';
 import type { Prisma, VirtualAccount } from '@prisma/client';
 import { MonnifyService, type MonnifyAccount } from './monnify.service';
+import { PaystackService } from './paystack.service';
 
 @Injectable()
 export class WalletsService {
@@ -20,6 +21,7 @@ export class WalletsService {
     private readonly prisma: PrismaService,
     private readonly events: EventEmitter2,
     private readonly monnify: MonnifyService,
+    private readonly paystack: PaystackService,
   ) {}
 
   async getBalance(userId: string) {
@@ -50,9 +52,10 @@ export class WalletsService {
     const existing = await this.prisma.virtualAccount.findUnique({ where: { userId } });
     if (existing) return this.toVirtualAccountDto(existing);
 
-    if (!this.monnify.isConfigured()) {
+    const usePaystack = this.paystack.isConfigured();
+    if (!usePaystack && !this.monnify.isConfigured()) {
       throw new UnprocessableEntityException(
-        'Virtual accounts are not configured. Add MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE.',
+        'Virtual accounts are not configured. Add PAYSTACK_SECRET_KEY, or MONNIFY_API_KEY, MONNIFY_SECRET_KEY and MONNIFY_CONTRACT_CODE.',
       );
     }
 
@@ -62,27 +65,45 @@ export class WalletsService {
     });
     if (!user) throw new NotFoundException('User not found');
 
-    const accountReference = `zenvtu_${userId}`;
     const accountName = `ZenVTU ${user.phone}`.slice(0, 100);
     const customerEmail = user.email ?? `${user.phone}@zenvtu.com`;
     const customerName = `ZenVTU Customer ${user.phone}`.slice(0, 100);
 
-    const created = await this.monnify.createReservedAccount({
-      accountReference,
-      accountName,
-      customerEmail,
-      customerName,
-    });
+    let created: {
+      accountReference: string;
+      accountName: string;
+      accounts: MonnifyAccount[];
+      status: string;
+      contractCode: string | null;
+    };
+
+    if (usePaystack) {
+      const customerCode = await this.paystack.createCustomer({
+        email: customerEmail,
+        firstName: 'ZenVTU',
+        lastName: 'Customer',
+        phone: user.phone,
+      });
+      created = { ...(await this.paystack.createDedicatedAccount(customerCode)), contractCode: null };
+    } else {
+      const monnifyAccount = await this.monnify.createReservedAccount({
+        accountReference: `zenvtu_${userId}`,
+        accountName,
+        customerEmail,
+        customerName,
+      });
+      created = { ...monnifyAccount, contractCode: monnifyAccount.contractCode };
+    }
 
     try {
       const record = await this.prisma.virtualAccount.create({
         data: {
           userId,
-          provider: 'monnify',
+          provider: usePaystack ? 'paystack' : 'monnify',
           accountReference: created.accountReference,
           accountName: created.accountName,
-          customerEmail: created.customerEmail,
-          customerName: created.customerName,
+          customerEmail,
+          customerName,
           accounts: created.accounts as unknown as Prisma.InputJsonValue,
           accountNumbers: created.accounts.map((account) => account.accountNumber),
           primaryBankCode: created.accounts[0]?.bankCode ?? null,
@@ -314,21 +335,50 @@ export class WalletsService {
         reference: string;
         amount: number;
         status: string;
+        channel?: string;
         metadata?: { userId?: string };
+        authorization?: { receiver_bank_account_number?: string };
+        dedicated_account?: { account_number?: string };
       };
     };
 
     if (event.event !== 'charge.success') return;
     if (event.data.status !== 'success') return;
 
-    const { reference, amount, metadata } = event.data;
+    const { reference, amount, metadata, channel, authorization, dedicated_account } = event.data;
     const userId = metadata?.userId;
-    if (!userId) {
+    if (userId) {
+      await this.creditWallet(userId, amount, reference, 'wallet_fund');
+      return;
+    }
+
+    // Bank transfer to a dedicated virtual account has no userId metadata —
+    // match the receiving account number to the user's virtual account.
+    const accountNumber = authorization?.receiver_bank_account_number ?? dedicated_account?.account_number;
+    if (!accountNumber) {
       this.logger.error(`Webhook missing userId in metadata: reference=${reference}`);
       return;
     }
 
-    await this.creditWallet(userId, amount, reference, 'wallet_fund');
+    const virtualAccount = await this.prisma.virtualAccount.findFirst({
+      where: { provider: 'paystack', accountNumbers: { has: accountNumber } },
+    });
+    if (!virtualAccount) {
+      this.logger.warn(`Paystack webhook for unknown virtual account: ${accountNumber}`);
+      return;
+    }
+
+    await this.creditWallet(
+      virtualAccount.userId,
+      amount,
+      `paystack:${reference}`,
+      'wallet_fund',
+      undefined,
+      { provider: 'paystack', reference, channel, accountNumber },
+    );
+    this.logger.log(
+      `Paystack virtual account funding credited: userId=${virtualAccount.userId} amountKobo=${amount} ref=${reference}`,
+    );
   }
 
   /**

@@ -1,6 +1,7 @@
 /**
  * FundWalletModal — bottom sheet on mobile, centered dialog on desktop.
- * Shows the user's dedicated Monnify virtual account for bank transfer funding.
+ * Paystack card/bank payment is the main funding path. A dedicated bank
+ * transfer account (Paystack DVA, Monnify fallback) is shown below it.
  */
 
 'use client';
@@ -107,110 +108,13 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
         <DialogHeader>
           <DialogTitle>Fund Wallet</DialogTitle>
           <DialogDescription>
-            Transfer to your dedicated NGN account below. Your wallet is credited automatically after payment.
+            Pay with card or bank through Paystack. Your wallet is credited automatically after payment.
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-4 mt-2">
-          {isLoading && (
-            <div className="flex flex-col items-center justify-center gap-3 py-10">
-              <Spinner className="text-[var(--color-primary)]" />
-              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
-                Preparing your dedicated account…
-              </p>
-            </div>
-          )}
-
-          {isError && !isLoading && (
-            <div className="flex flex-col gap-3 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4">
-              <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
-                Bank transfer account is not available right now
-              </p>
-              <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
-                Use card or bank payment below, or try again later.
-                {error instanceof Error && !/not configured/i.test(error.message) ? ` (${error.message})` : ''}
-              </p>
-              <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
-                Try again
-              </Button>
-            </div>
-          )}
-
-          {virtualAccount && (
-            <>
-              {virtualAccount.accounts.length > 1 && (
-                <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
-                  You can transfer to any of your accounts below.
-                </p>
-              )}
-
-              <div className="flex flex-col gap-3">
-                {virtualAccount.accounts.map((account, index) => {
-                  const key = `${account.bankCode}-${account.accountNumber}`;
-                  const copied = copiedKey === key;
-                  return (
-                    <div
-                      key={key}
-                      className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4"
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] text-[var(--color-primary)]">
-                            <Landmark className="h-4 w-4" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
-                              {account.bankName}
-                            </p>
-                            <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
-                              Dedicated virtual account
-                            </p>
-                          </div>
-                        </div>
-                        {index === 0 && virtualAccount.accounts.length > 1 && (
-                          <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] px-2 py-0.5 text-[var(--font-size-xs)] font-medium text-[var(--color-primary)]">
-                            Primary
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">Account number</p>
-                          <p className="font-mono text-[var(--font-size-xl)] font-bold tracking-wide text-[var(--color-text)]">
-                            {account.accountNumber}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void copyAccount(account.accountNumber, key)}
-                          aria-label={`Copy ${account.bankName} account number`}
-                        >
-                          {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
-                          {copied ? 'Copied' : 'Copy'}
-                        </Button>
-                      </div>
-
-                      <div>
-                        <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">Account name</p>
-                        <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
-                          {account.accountName}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
-                Send only NGN bank transfers. Funding reflects automatically once Monnify confirms the payment.
-              </p>
-            </>
-          )}
-
-          <div className="flex flex-col gap-3 border-t border-[var(--color-border)] pt-4">
+          {/* Paystack card/bank payment — primary funding path */}
+          <div className="flex flex-col gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] text-[var(--color-primary)]">
                 <CreditCard className="h-4 w-4" aria-hidden="true" />
@@ -245,6 +149,116 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
             >
               Continue to payment
             </Button>
+          </div>
+
+          {/* Dedicated bank transfer account — secondary option */}
+          <div className="flex flex-col gap-3 border-t border-[var(--color-border)] pt-4">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] text-[var(--color-primary)]">
+                <Landmark className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                  Or transfer to your dedicated account
+                </p>
+                <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                  Bank transfer in NGN. Credited automatically.
+                </p>
+              </div>
+            </div>
+
+            {isLoading && (
+              <div className="flex items-center gap-3 py-2">
+                <Spinner className="text-[var(--color-primary)]" />
+                <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
+                  Preparing your dedicated account…
+                </p>
+              </div>
+            )}
+
+            {isError && !isLoading && (
+              <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
+                <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                  Bank transfer account is not available right now
+                </p>
+                <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
+                  Use card or bank payment above, or try again later.
+                  {error instanceof Error && !/not configured/i.test(error.message) ? ` (${error.message})` : ''}
+                </p>
+                <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
+                  Try again
+                </Button>
+              </div>
+            )}
+
+            {virtualAccount && (
+              <>
+                {virtualAccount.accounts.length > 1 && (
+                  <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
+                    You can transfer to any of your accounts below.
+                  </p>
+                )}
+
+                <div className="flex flex-col gap-3">
+                  {virtualAccount.accounts.map((account, index) => {
+                    const key = `${account.bankCode}-${account.accountNumber}`;
+                    const copied = copiedKey === key;
+                    return (
+                      <div
+                        key={key}
+                        className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                              {account.bankName}
+                            </p>
+                            <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                              Dedicated virtual account
+                            </p>
+                          </div>
+                          {index === 0 && virtualAccount.accounts.length > 1 && (
+                            <span className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--color-primary)_12%,transparent)] px-2 py-0.5 text-[var(--font-size-xs)] font-medium text-[var(--color-primary)]">
+                              Primary
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">Account number</p>
+                            <p className="font-mono text-[var(--font-size-xl)] font-bold tracking-wide text-[var(--color-text)]">
+                              {account.accountNumber}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void copyAccount(account.accountNumber, key)}
+                            aria-label={`Copy ${account.bankName} account number`}
+                          >
+                            {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                            {copied ? 'Copied' : 'Copy'}
+                          </Button>
+                        </div>
+
+                        <div>
+                          <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">Account name</p>
+                          <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                            {account.accountName}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                  Send only NGN bank transfers. Funding reflects automatically once the bank confirms the payment.
+                </p>
+              </>
+            )}
           </div>
 
           <div className="flex gap-3 mt-1">

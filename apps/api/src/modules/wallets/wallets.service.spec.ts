@@ -1,4 +1,5 @@
 import { UnprocessableEntityException } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { WalletsService } from './wallets.service';
 
 describe('WalletsService Monnify webhook', () => {
@@ -29,8 +30,11 @@ describe('WalletsService Monnify webhook', () => {
     const monnify = {
       verifyWebhookSignature: jest.fn().mockReturnValue(overrides.verify ?? true),
     };
-    const service = new WalletsService(prisma as never, events as never, monnify as never);
-    return { service, prisma, events, monnify };
+    const paystack = {
+      isConfigured: jest.fn().mockReturnValue(false),
+    };
+    const service = new WalletsService(prisma as never, events as never, monnify as never, paystack as never);
+    return { service, prisma, events, monnify, paystack };
   }
 
   function paidEvent(overrides: Record<string, unknown> = {}) {
@@ -112,5 +116,86 @@ describe('WalletsService Monnify webhook', () => {
       where: { idempotencyKey: 'monnify:MNFY|txn-1' },
     });
     expect(prisma.ledgerEntry.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('WalletsService Paystack webhook', () => {
+  function setup(virtualAccount: { userId: string; accountReference: string } | null) {
+    const prisma = {
+      virtualAccount: {
+        findFirst: jest.fn().mockResolvedValue(virtualAccount),
+      },
+      ledgerEntry: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      wallet: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'wallet-1', balanceKobo: BigInt(100_000) }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn(async (operations: Promise<unknown>[]) => Promise.all(operations)),
+    };
+    const events = { emit: jest.fn() };
+    const monnify = { verifyWebhookSignature: jest.fn() };
+    const paystack = { isConfigured: jest.fn().mockReturnValue(true) };
+    const service = new WalletsService(prisma as never, events as never, monnify as never, paystack as never);
+    return { service, prisma, events };
+  }
+
+  const secret = 'sk_test_spec_secret';
+
+  function signedCharge(data: Record<string, unknown>): { body: Buffer; signature: string } {
+    const body = Buffer.from(JSON.stringify({ event: 'charge.success', data }));
+    const signature = crypto.createHmac('sha512', secret).update(body).digest('hex');
+    return { body, signature };
+  }
+
+  beforeEach(() => {
+    process.env.PAYSTACK_WEBHOOK_SECRET = secret;
+  });
+
+  it('credits the wallet for a bank transfer to a Paystack virtual account', async () => {
+    const { service, prisma, events } = setup({ userId: 'user-1', accountReference: 'zenvtu_CUS_1' });
+    const { body, signature } = signedCharge({
+      reference: 'dva-ref-1',
+      amount: 250_000,
+      status: 'success',
+      channel: 'dedicated_nuban',
+      authorization: { receiver_bank_account_number: '9790671115' },
+    });
+
+    await service.processWebhook(body, signature);
+
+    expect(prisma.virtualAccount.findFirst).toHaveBeenCalledWith({
+      where: { provider: 'paystack', accountNumbers: { has: '9790671115' } },
+    });
+    expect(prisma.ledgerEntry.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        walletId: 'wallet-1',
+        amountKobo: BigInt(250_000),
+        direction: 'CREDIT',
+        reason: 'wallet_fund',
+        idempotencyKey: 'paystack:dva-ref-1',
+        balanceAfterKobo: BigInt(350_000),
+      }),
+    });
+    expect(events.emit).toHaveBeenCalledWith('wallet.balance.updated', {
+      userId: 'user-1',
+      balanceKobo: 350_000,
+    });
+  });
+
+  it('ignores a signed charge for an unknown account without metadata', async () => {
+    const { service, prisma } = setup(null);
+    const { body, signature } = signedCharge({
+      reference: 'dva-ref-2',
+      amount: 100,
+      status: 'success',
+      authorization: { receiver_bank_account_number: '0000000000' },
+    });
+
+    await service.processWebhook(body, signature);
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
