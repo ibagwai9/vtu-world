@@ -185,6 +185,41 @@ describe('WalletsService Paystack webhook', () => {
     });
   });
 
+  it('accepts a signature made with the Paystack secret key', async () => {
+    process.env.PAYSTACK_SECRET_KEY = 'rk_live_spec_key';
+    const { service, prisma } = setup(null);
+    const body = Buffer.from(
+      JSON.stringify({
+        event: 'charge.success',
+        data: {
+          reference: 'dva-ref-3',
+          amount: 100,
+          status: 'success',
+          authorization: { receiver_bank_account_number: '0000000000' },
+        },
+      }),
+    );
+    const signature = crypto
+      .createHmac('sha512', 'rk_live_spec_key')
+      .update(body)
+      .digest('hex');
+
+    await service.processWebhook(body, signature);
+
+    expect(prisma.virtualAccount.findFirst).toHaveBeenCalled();
+    delete process.env.PAYSTACK_SECRET_KEY;
+  });
+
+  it('rejects a signature that matches neither configured key', async () => {
+    const { service, prisma } = setup(null);
+    const { body } = signedCharge({ reference: 'dva-ref-4', amount: 100, status: 'success' });
+
+    await expect(service.processWebhook(body, 'deadbeef')).rejects.toBeInstanceOf(
+      UnprocessableEntityException,
+    );
+    expect(prisma.virtualAccount.findFirst).not.toHaveBeenCalled();
+  });
+
   it('ignores a signed charge for an unknown account without metadata', async () => {
     const { service, prisma } = setup(null);
     const { body, signature } = signedCharge({
