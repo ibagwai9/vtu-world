@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, ServiceUnavailableException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as crypto from 'crypto';
+import { ZENVTU_BRAND, type ApiBrand } from '../../common/brand';
 
 const OTP_EXPIRY_MINUTES = 5;
 const MAX_ATTEMPTS = 3;
@@ -14,6 +15,7 @@ export class OtpService {
   async generateAndSend(
     phone: string,
     purpose: 'register' | 'login' | 'reset_password' | 'reset_pin',
+    brand: ApiBrand = ZENVTU_BRAND,
   ): Promise<void> {
     // Invalidate any existing OTPs for this phone+purpose
     await this.prisma.otpCode.updateMany({
@@ -36,7 +38,8 @@ export class OtpService {
     } else {
       await this.sendSms(
         phone,
-        `Your ZenVTU code: ${code}. Valid for 5 minutes. Powered by Elite Edutech Systems.`,
+        `Your ${brand.name} code: ${code}. Valid for 5 minutes. Powered by Elite Edutech Systems.`,
+        brand.senderId,
       );
     }
   }
@@ -84,12 +87,12 @@ export class OtpService {
     return crypto.createHash('sha256').update(code).digest('hex');
   }
 
-  private async sendSms(phone: string, message: string): Promise<void> {
+  private async sendSms(phone: string, message: string, senderIdOverride?: string): Promise<void> {
     const provider = (process.env.SMS_PROVIDER ?? '').toLowerCase();
     const apiKey = process.env.TERMII_API_KEY;
 
     if (provider === 'termii' && apiKey) {
-      const senderId = process.env.TERMII_SENDER_ID ?? 'ZenVTU';
+      const senderId = senderIdOverride ?? process.env.TERMII_SENDER_ID ?? 'ZenVTU';
       let res: Response;
       try {
         res = await fetch('https://api.ng.termii.com/api/sms/send', {

@@ -1,12 +1,16 @@
 import type { Metadata } from 'next';
 import { ForgotPasswordForm } from '@/components/features/auth/forgot-password-form';
 import { pageMetadata } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Reset Your ZenVTU Password',
-  description: 'Forgot your ZenVTU password? Enter your phone number and we will send a code to reset it.',
-  path: '/forgot-password',
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Reset Your ${brand.name} Password`,
+    description: `Forgot your ${brand.name} password? Enter your phone number and we will send a code to reset it.`,
+    path: '/forgot-password',
+  });
+}
 
 export default function ForgotPasswordPage() {
   return (

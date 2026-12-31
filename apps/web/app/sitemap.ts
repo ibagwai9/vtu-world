@@ -1,8 +1,12 @@
 import type { MetadataRoute } from 'next';
 import { NETWORKS } from '@/lib/seo/catalog';
 import { SITE_LAST_MODIFIED, absoluteUrl } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
+
+export const dynamic = 'force-dynamic';
 
 export default function sitemap(): MetadataRoute.Sitemap {
+  const brand = getBrand();
   const lastModified = SITE_LAST_MODIFIED;
 
   const staticPages: Array<{
@@ -23,13 +27,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   return [
     ...staticPages.map((page) => ({
-      url: absoluteUrl(page.path),
+      url: absoluteUrl(page.path, brand),
       lastModified,
       changeFrequency: page.changeFrequency,
       priority: page.priority,
     })),
     ...NETWORKS.map((network) => ({
-      url: absoluteUrl(`/data/${network.slug}`),
+      url: absoluteUrl(`/data/${network.slug}`, brand),
       lastModified,
       changeFrequency: 'daily' as const,
       priority: 0.8,

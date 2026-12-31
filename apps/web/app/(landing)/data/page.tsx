@@ -23,15 +23,19 @@ import {
   pageMetadata,
   type FaqItem,
 } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
 const PATH = '/data';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Cheap Mobile Data in Nigeria: Prices by Network | ZenVTU',
-  description:
-    'See real prices for cheap mobile data on MTN, Airtel, Glo and 9mobile. Compare bundles, validity and price per GB in naira.',
-  path: PATH,
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Cheap Mobile Data in Nigeria: Prices by Network | ${brand.name}`,
+    description:
+      'See real prices for cheap mobile data on MTN, Airtel, Glo and 9mobile. Compare bundles, validity and price per GB in naira.',
+    path: PATH,
+  });
+}
 
 function planSummary(bundle: CatalogBundle): string {
   const network = NETWORKS.find((n) => n.slug === bundle.network)?.name ?? bundle.network;
@@ -40,6 +44,7 @@ function planSummary(bundle: CatalogBundle): string {
 }
 
 export default function DataHubPage() {
+  const brand = getBrand();
   const all = getBundles();
   const overallCheapest = getCheapestBundle(all);
   const overallBestPerGb = getCheapestPerGb(all);
@@ -68,32 +73,32 @@ export default function DataHubPage() {
     {
       q: 'What is the cheapest data plan in Nigeria?',
       a: overallCheapest
-        ? `On ZenVTU, the cheapest bundle is ${planSummary(overallCheapest)}. The price per GB is different from the lowest bundle price, so check the size you need.`
-        : 'ZenVTU lists current data bundle prices in naira on this page.',
+        ? `On ${brand.name}, the cheapest bundle is ${planSummary(overallCheapest)}. The price per GB is different from the lowest bundle price, so check the size you need.`
+        : `${brand.name} lists current data bundle prices in naira on this page.`,
     },
     {
       q: 'Which data bundle has the lowest price per GB?',
       a: overallBestPerGb
-        ? `The lowest price per GB on ZenVTU is ${planSummary(overallBestPerGb.bundle)}, which works out to ${formatNaira(overallBestPerGb.perGbKobo)} per GB. Prices are in naira and come from the live ZenVTU catalogue.`
-        : 'ZenVTU lists current data bundle prices in naira on this page.',
+        ? `The lowest price per GB on ${brand.name} is ${planSummary(overallBestPerGb.bundle)}, which works out to ${formatNaira(overallBestPerGb.perGbKobo)} per GB. Prices are in naira and come from the live ${brand.name} catalogue.`
+        : `${brand.name} lists current data bundle prices in naira on this page.`,
     },
     {
       q: 'How much is 1GB of data on MTN, Airtel, Glo and 9mobile?',
       a: oneGbList
-        ? `The cheapest 1GB bundles on ZenVTU are: ${oneGbList}. Open each network page for every plan and validity.`
+        ? `The cheapest 1GB bundles on ${brand.name} are: ${oneGbList}. Open each network page for every plan and validity.`
         : 'Open each network page for current 1GB prices and validity.',
     },
     {
-      q: 'How do I buy data on ZenVTU?',
-      a: 'Create a free ZenVTU account, fund your wallet with Paystack, open Data, pick your network and plan, enter the phone number, then confirm with your PIN. Your receipt is saved in your account.',
+      q: `How do I buy data on ${brand.name}?`,
+      a: `Create a free ${brand.name} account, fund your wallet with Paystack, open Data, pick your network and plan, enter the phone number, then confirm with your PIN. Your receipt is saved in your account.`,
     },
     {
-      q: 'Does ZenVTU work with MTN, Airtel, Glo and 9mobile?',
-      a: 'Yes. ZenVTU sells data bundles for MTN, Airtel, Glo and 9mobile. You pay in naira from your ZenVTU wallet.',
+      q: `Does ${brand.name} work with MTN, Airtel, Glo and 9mobile?`,
+      a: `Yes. ${brand.name} sells data bundles for MTN, Airtel, Glo and 9mobile. You pay in naira from your ${brand.name} wallet.`,
     },
     {
       q: 'Are the prices on this page in naira?',
-      a: 'Yes. Every bundle price on ZenVTU is shown in naira (NGN). The amount you see before you confirm is the amount that leaves your wallet.',
+      a: `Yes. Every bundle price on ${brand.name} is shown in naira (NGN). The amount you see before you confirm is the amount that leaves your wallet.`,
     },
   ];
 
@@ -104,7 +109,13 @@ export default function DataHubPage() {
     ]),
     faqJsonLd(faqs),
     ...(overallBestPerGb
-      ? [singleProductJsonLd(overallBestPerGb.bundle, absoluteUrl(PATH))]
+      ? [
+          singleProductJsonLd(
+            overallBestPerGb.bundle,
+            absoluteUrl(PATH, brand),
+            `${brand.url}/#organization`,
+          ),
+        ]
       : []),
   ];
 
@@ -131,9 +142,9 @@ export default function DataHubPage() {
               Cheap mobile data in Nigeria
             </h1>
             <p className="mt-5 max-w-2xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-              Compare real ZenVTU data bundle prices for MTN, Airtel, Glo and 9mobile. Prices are
+              Compare real {brand.name} data bundle prices for MTN, Airtel, Glo and 9mobile. Prices are
               in naira. Pick the size and validity that fits your budget, then buy from your
-              ZenVTU wallet.
+              {brand.name} wallet.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
@@ -213,7 +224,7 @@ export default function DataHubPage() {
             </div>
             <p className="mt-4 text-[length:var(--font-size-xs)] text-[var(--color-muted)]">
               Price per GB is the bundle price divided by the data size. The lowest price per GB
-              often comes from a large bundle. All prices are in naira and come from the ZenVTU
+              often comes from a large bundle. All prices are in naira and come from the {brand.name}
               product list.
             </p>
           </div>
@@ -295,11 +306,11 @@ export default function DataHubPage() {
               id="how-to-buy"
               className="font-display text-[length:clamp(1.625rem,3.5vw,2.25rem)] font-bold leading-[1.12] text-[var(--color-text)]"
             >
-              How to buy cheap data on ZenVTU
+              How to buy cheap data on {brand.name}
             </h2>
             <ol className="mt-7 grid gap-6 lg:grid-cols-4">
               {[
-                'Create a free ZenVTU account with your Nigerian phone number.',
+                `Create a free ${brand.name} account with your Nigerian phone number.`,
                 'Fund your wallet with Paystack. Add from ₦100 up to ₦1,000,000.',
                 'Open Data, choose your network and bundle, then enter the phone number.',
                 'Confirm with your PIN. Your receipt is saved in your account.',

@@ -120,6 +120,7 @@ export function bundleItemListJsonLd(
   name: string,
   bundles: CatalogBundle[],
   pageUrl: string,
+  sellerId = 'https://zenvtu.com/#organization',
 ) {
   return {
     '@context': 'https://schema.org',
@@ -143,14 +144,18 @@ export function bundleItemListJsonLd(
           price: (bundle.priceKobo / 100).toFixed(2),
           availability: 'https://schema.org/InStock',
           url: pageUrl,
-          seller: { '@id': 'https://zenvtu.com/#organization' },
+          seller: { '@id': sellerId },
         },
       },
     })),
   };
 }
 
-export function singleProductJsonLd(bundle: CatalogBundle, pageUrl: string) {
+export function singleProductJsonLd(
+  bundle: CatalogBundle,
+  pageUrl: string,
+  sellerId = 'https://zenvtu.com/#organization',
+) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -166,7 +171,7 @@ export function singleProductJsonLd(bundle: CatalogBundle, pageUrl: string) {
       price: (bundle.priceKobo / 100).toFixed(2),
       availability: 'https://schema.org/InStock',
       url: pageUrl,
-      seller: { '@id': 'https://zenvtu.com/#organization' },
+      seller: { '@id': sellerId },
     },
   };
 }

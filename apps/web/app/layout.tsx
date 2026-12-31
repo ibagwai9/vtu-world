@@ -4,8 +4,10 @@ import { ThemeProvider } from '@/components/providers/theme-provider';
 import { QueryProvider } from '@/components/providers/query-provider';
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { ToastProvider } from '@/components/providers/toast-provider';
+import { BrandProvider } from '@/components/providers/brand-provider';
 import { JsonLd } from '@/components/features/seo/json-ld';
-import { SITE_URL, organizationJsonLd, websiteJsonLd } from '@/lib/seo/site';
+import { organizationJsonLd, websiteJsonLd } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 import '@/styles/tokens.css';
 import '@/styles/globals.css';
 
@@ -21,29 +23,33 @@ const manrope = Manrope({
   display: 'swap',
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  applicationName: 'ZenVTU',
-  title: {
-    default: 'Cheap Mobile Data, Airtime & Bills | ZenVTU',
-    template: '%s | ZenVTU',
-  },
-  description:
-    'Buy cheap mobile data and airtime for MTN, Airtel, Glo and 9mobile. Pay bills in naira from one ZenVTU wallet.',
-  manifest: '/manifest.json',
-  icons: {
-    icon: '/brand/zenvtu-mark.png',
-    apple: '/apple-icon.png',
-  },
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: 'black-translucent',
-    title: 'ZenVTU',
-  },
-  formatDetection: {
-    telephone: false,
-  },
-};
+export const dynamic = 'force-dynamic';
+
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return {
+    metadataBase: new URL(brand.url),
+    applicationName: brand.name,
+    title: {
+      default: `Cheap Mobile Data, Airtime & Bills | ${brand.name}`,
+      template: `%s | ${brand.name}`,
+    },
+    description: `Buy cheap mobile data and airtime for MTN, Airtel, Glo and 9mobile. Pay bills in naira from one ${brand.name} wallet.`,
+    manifest: '/manifest.json',
+    icons: {
+      icon: '/brand/zenvtu-mark.png',
+      apple: '/apple-icon.png',
+    },
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: 'black-translucent',
+      title: brand.name,
+    },
+    formatDetection: {
+      telephone: false,
+    },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: [
@@ -57,6 +63,7 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const brand = getBrand();
   return (
     <html
       lang="en-NG"
@@ -64,17 +71,19 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       suppressHydrationWarning
     >
       <body>
-        <JsonLd data={organizationJsonLd} />
-        <JsonLd data={websiteJsonLd} />
-        <ThemeProvider>
-          <QueryProvider>
-            <AuthProvider>
-              <ToastProvider>
-                {children}
-              </ToastProvider>
-            </AuthProvider>
-          </QueryProvider>
-        </ThemeProvider>
+        <BrandProvider brand={brand}>
+          <JsonLd data={organizationJsonLd(brand)} />
+          <JsonLd data={websiteJsonLd(brand)} />
+          <ThemeProvider>
+            <QueryProvider>
+              <AuthProvider>
+                <ToastProvider>
+                  {children}
+                </ToastProvider>
+              </AuthProvider>
+            </QueryProvider>
+          </ThemeProvider>
+        </BrandProvider>
       </body>
     </html>
   );

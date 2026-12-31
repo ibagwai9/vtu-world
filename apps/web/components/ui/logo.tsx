@@ -1,5 +1,8 @@
+'use client';
+
 /**
- * Logo — ZenVTU brand mark + wordmark
+ * Logo — brand mark + wordmark.
+ * The wordmark follows the request host (ZenVTU or EliteVTU).
  *
  * Usage:
  *   <Logo />                  → icon + wordmark, default size
@@ -10,6 +13,7 @@
 
 import * as React from 'react';
 import { cn } from '@/lib/utils';
+import { useBrand } from '@/components/providers/brand-provider';
 
 interface LogoProps {
   /** Show only the icon, no wordmark */
@@ -29,6 +33,7 @@ const sizes = {
 
 export function Logo({ iconOnly = false, onDark = false, size = 'md', className }: LogoProps) {
   const { icon: iconSize, text: textSize } = sizes[size];
+  const brand = useBrand();
 
   return (
     <div className={cn('flex items-center gap-2.5', className)}>
@@ -52,7 +57,7 @@ export function Logo({ iconOnly = false, onDark = false, size = 'md', className 
             color: onDark ? '#ffffff' : 'var(--color-text)',
           }}
         >
-          ZenVTU
+          {brand.name}
         </span>
       )}
     </div>

@@ -21,13 +21,16 @@ import { Logo } from '@/components/ui/logo';
 import { JsonLd } from '@/components/features/seo/json-ld';
 import { NETWORKS, formatNaira, getBundles, getCheapestBundle } from '@/lib/seo/catalog';
 import { faqJsonLd, pageMetadata } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Cheap Mobile Data, Airtime & Bills | ZenVTU',
-  description:
-    'Buy cheap mobile data and airtime for MTN, Airtel, Glo and 9mobile. Pay bills in naira from one ZenVTU wallet, with a receipt for every payment.',
-  path: '/',
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Cheap Mobile Data, Airtime & Bills | ${brand.name}`,
+    description: `Buy cheap mobile data and airtime for MTN, Airtel, Glo and 9mobile. Pay bills in naira from one ${brand.name} wallet, with a receipt for every payment.`,
+    path: '/',
+  });
+}
 
 const SERVICES = [
   {
@@ -74,23 +77,25 @@ const SERVICES = [
   },
 ];
 
-const STEPS = [
-  {
-    n: '01',
-    title: 'Create your account',
-    desc: 'Sign up with your Nigerian phone number and enter the 6-digit code we send to you.',
-  },
-  {
-    n: '02',
-    title: 'Fund your wallet',
-    desc: 'Add money from ₦100 up to ₦1,000,000 through Paystack. It lands in your ZenVTU wallet.',
-  },
-  {
-    n: '03',
-    title: 'Top up in seconds',
-    desc: 'Pick a service, enter the details, confirm with your PIN and get your receipt.',
-  },
-];
+function getSteps(brandName: string) {
+  return [
+    {
+      n: '01',
+      title: 'Create your account',
+      desc: 'Sign up with your Nigerian phone number and enter the 6-digit code we send to you.',
+    },
+    {
+      n: '02',
+      title: 'Fund your wallet',
+      desc: `Add money from ₦100 up to ₦1,000,000 through Paystack. It lands in your ${brandName} wallet.`,
+    },
+    {
+      n: '03',
+      title: 'Top up in seconds',
+      desc: 'Pick a service, enter the details, confirm with your PIN and get your receipt.',
+    },
+  ];
+}
 
 const REASONS = [
   {
@@ -115,34 +120,39 @@ const REASONS = [
   },
 ];
 
-const FAQS = [
-  {
-    q: 'What can I buy on ZenVTU?',
-    a: 'Airtime and mobile data for MTN, Airtel, Glo and 9mobile are live now. Electricity, cable TV and exam pins are on the way.',
-  },
-  {
-    q: 'How do I fund my wallet?',
-    a: 'From your dashboard, open Wallet and choose Fund Wallet. Paystack accepts card and bank payments. The minimum is ₦100 and the maximum is ₦1,000,000 per top-up. The money goes straight into your ZenVTU wallet.',
-  },
-  {
-    q: 'Do I need a PIN to buy?',
-    a: 'Yes. Every purchase asks for your transaction PIN before it is sent to the provider.',
-  },
-  {
-    q: 'How do I know my payment went through?',
-    a: 'Every purchase opens a transaction page. You can also download a receipt there. If a provider fails to deliver, your wallet is refunded automatically.',
-  },
-  {
-    q: 'Do I need to install an app?',
-    a: 'No. ZenVTU runs in your phone browser. You can also add it to your home screen so it opens like an app.',
-  },
-  {
-    q: 'I forgot my password. What now?',
-    a: 'Use the Forgot password link on the sign-in page. We will send you a code to reset it.',
-  },
-];
+function getFaqs(brandName: string) {
+  return [
+    {
+      q: `What can I buy on ${brandName}?`,
+      a: 'Airtime and mobile data for MTN, Airtel, Glo and 9mobile are live now. Electricity, cable TV and exam pins are on the way.',
+    },
+    {
+      q: 'How do I fund my wallet?',
+      a: `From your dashboard, open Wallet and choose Fund Wallet. Paystack accepts card and bank payments. The minimum is ₦100 and the maximum is ₦1,000,000 per top-up. The money goes straight into your ${brandName} wallet.`,
+    },
+    {
+      q: 'Do I need a PIN to buy?',
+      a: 'Yes. Every purchase asks for your transaction PIN before it is sent to the provider.',
+    },
+    {
+      q: 'How do I know my payment went through?',
+      a: 'Every purchase opens a transaction page. You can also download a receipt there. If a provider fails to deliver, your wallet is refunded automatically.',
+    },
+    {
+      q: 'Do I need to install an app?',
+      a: `No. ${brandName} runs in your phone browser. You can also add it to your home screen so it opens like an app.`,
+    },
+    {
+      q: 'I forgot my password. What now?',
+      a: 'Use the Forgot password link on the sign-in page. We will send you a code to reset it.',
+    },
+  ];
+}
 
 export default function LandingPage() {
+  const brand = getBrand();
+  const steps = getSteps(brand.name);
+  const faqs = getFaqs(brand.name);
   const networkPrices = NETWORKS.map((network) => ({
     network,
     cheapest: getCheapestBundle(getBundles(network.slug)),
@@ -150,7 +160,7 @@ export default function LandingPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--color-bg)] text-[var(--color-text)]">
-      <JsonLd data={faqJsonLd(FAQS)} />
+      <JsonLd data={faqJsonLd(faqs)} />
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[var(--z-toast)] focus:rounded-[var(--radius-button)] focus:bg-[var(--color-primary)] focus:px-4 focus:py-2 focus:text-[length:var(--font-size-sm)] focus:font-semibold focus:text-[var(--color-text-on-primary)]"
@@ -187,7 +197,7 @@ export default function LandingPage() {
               </h1>
 
               <p className="mt-5 max-w-xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-                ZenVTU is one wallet for cheap mobile data, airtime, electricity, cable TV and exam
+                {brand.name} is one wallet for cheap mobile data, airtime, electricity, cable TV and exam
                 pins. Fund it once, then pay in a few taps — with a receipt for every naira.
               </p>
 
@@ -227,7 +237,7 @@ export default function LandingPage() {
               <div className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-xl)]">
                 <Image
                   src="/images/hero-phone.jpg"
-                  alt="A phone showing the four ZenVTU service icons: airtime, mobile data, electricity and cable TV"
+                  alt={`A phone showing the four ${brand.name} service icons: airtime, mobile data, electricity and cable TV`}
                   width={1184}
                   height={880}
                   priority
@@ -422,7 +432,7 @@ export default function LandingPage() {
                   Your money should never be a mystery.
                 </h2>
                 <p className="mt-4 max-w-md text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[color-mix(in_srgb,var(--color-text-on-primary)_75%,transparent)] lg:text-[length:var(--font-size-lg)]">
-                  Every naira that enters or leaves your ZenVTU wallet is written to a ledger, tied to
+                  Every naira that enters or leaves your {brand.name} wallet is written to a ledger, tied to
                   a transaction and shown on your receipt.
                 </p>
               </div>
@@ -487,7 +497,7 @@ export default function LandingPage() {
             </div>
 
             <ol className="mt-10 grid grid-cols-1 gap-8 lg:mt-14 lg:grid-cols-3 lg:gap-10">
-              {STEPS.map((step) => (
+              {steps.map((step) => (
                 <li
                   key={step.n}
                   className="relative border-t-2 border-[var(--color-border)] pt-6 lg:border-t-0 lg:pt-0"
@@ -525,7 +535,7 @@ export default function LandingPage() {
           <div className="mx-auto grid w-full max-w-6xl items-center gap-12 px-5 xl:grid-cols-2 xl:gap-16 lg:px-8">
             <div>
               <p className="text-[length:var(--font-size-xs)] font-semibold uppercase tracking-[var(--letter-spacing-wider)] text-[var(--color-primary)]">
-                Why ZenVTU
+                Why {brand.name}
               </p>
               <h2
                 id="why-heading"
@@ -606,7 +616,7 @@ export default function LandingPage() {
                     </div>
                     <div className="flex justify-between gap-4">
                       <span className="text-[var(--color-muted)]">Paid from</span>
-                      <span className="font-semibold text-[var(--color-text)]">ZenVTU wallet</span>
+                      <span className="font-semibold text-[var(--color-text)]">{brand.name} wallet</span>
                     </div>
                     <div className="flex justify-between gap-4">
                       <span className="text-[var(--color-muted)]">Amount</span>
@@ -655,7 +665,7 @@ export default function LandingPage() {
             </div>
 
             <div className="mt-10 divide-y divide-[var(--color-border)] border-y border-[var(--color-border)]">
-              {FAQS.map(({ q, a }) => (
+              {faqs.map(({ q, a }) => (
                 <details key={q} className="group py-1">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-left font-display text-[length:var(--font-size-base)] font-bold text-[var(--color-text)] transition-colors duration-[var(--duration-fast)] hover:text-[var(--color-primary)] lg:text-[length:var(--font-size-lg)] [&::-webkit-details-marker]:hidden">
                     {q}
@@ -708,7 +718,7 @@ export default function LandingPage() {
               Ready to top up?
             </h2>
             <p className="mt-4 max-w-lg text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-text-sub)] lg:text-[length:var(--font-size-lg)]">
-              Create a free ZenVTU account, fund your wallet and make your first top-up in minutes.
+              Create a free {brand.name} account, fund your wallet and make your first top-up in minutes.
             </p>
             <div className="mt-8 flex w-full flex-col gap-3 lg:w-auto lg:flex-row">
               <Link
@@ -739,7 +749,7 @@ export default function LandingPage() {
                 One wallet for airtime, data and everyday bills. Fast, clear and receipt-backed.
               </p>
               <p className="mt-3 text-[length:var(--font-size-xs)] font-medium text-[var(--color-muted-2)]">
-                zenvtu.com
+                {brand.domain}
               </p>
             </div>
 
@@ -777,7 +787,7 @@ export default function LandingPage() {
               </h3>
               <ul className="mt-4 space-y-3 text-[length:var(--font-size-sm)] text-[var(--color-muted)]">
                 <li><a href="#how-it-works" className="transition-colors hover:text-[var(--color-primary)]">How it works</a></li>
-                <li><a href="#why" className="transition-colors hover:text-[var(--color-primary)]">Why ZenVTU</a></li>
+                <li><a href="#why" className="transition-colors hover:text-[var(--color-primary)]">Why {brand.name}</a></li>
                 <li><a href="#data-prices" className="transition-colors hover:text-[var(--color-primary)]">Data prices by network</a></li>
                 <li><a href="#faq" className="transition-colors hover:text-[var(--color-primary)]">FAQ</a></li>
               </ul>
@@ -785,7 +795,7 @@ export default function LandingPage() {
           </div>
 
           <div className="mt-10 flex flex-col gap-3 border-t border-[var(--color-border)] pt-6 text-[length:var(--font-size-xs)] text-[var(--color-muted)] lg:flex-row lg:items-center lg:justify-between">
-            <p>© {new Date().getFullYear()} ZenVTU. All rights reserved.</p>
+            <p>© {new Date().getFullYear()} {brand.name}. All rights reserved.</p>
             <p>Wallet funding secured by Paystack.</p>
           </div>
         </div>

@@ -8,40 +8,47 @@ import { FaqList } from '@/components/features/seo/faq-list';
 import { JsonLd } from '@/components/features/seo/json-ld';
 import { NETWORKS } from '@/lib/seo/catalog';
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata, type FaqItem } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
 const PATH = '/airtime';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Buy Airtime Online in Nigeria | ZenVTU',
-  description:
-    'Buy MTN, Airtel, Glo and 9mobile airtime on ZenVTU. Choose any amount in naira, pay from your wallet and get a receipt for every top up.',
-  path: PATH,
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Buy Airtime Online in Nigeria | ${brand.name}`,
+    description: `Buy MTN, Airtel, Glo and 9mobile airtime on ${brand.name}. Choose any amount in naira, pay from your wallet and get a receipt for every top up.`,
+    path: PATH,
+  });
+}
 
-const FAQS: FaqItem[] = [
-  {
-    q: 'How much is airtime on ZenVTU?',
-    a: 'You choose the amount you want to send. The amount is shown in naira before you confirm. ZenVTU does not use fixed airtime plans.',
-  },
-  {
-    q: 'Can I buy airtime for MTN, Airtel, Glo and 9mobile?',
-    a: 'Yes. ZenVTU supports airtime top up for MTN, Airtel, Glo and 9mobile. Payment is in naira from your ZenVTU wallet.',
-  },
-  {
-    q: 'How do I buy airtime on ZenVTU?',
-    a: 'Create a free account, fund your wallet with Paystack, open Airtime, choose the network, enter the phone number and amount, then confirm with your PIN. Your receipt is saved in your account.',
-  },
-  {
-    q: 'Do I need a PIN to buy airtime?',
-    a: 'Yes. Every purchase asks for your transaction PIN before it is sent to the network.',
-  },
-  {
-    q: 'How do I fund my ZenVTU wallet?',
-    a: 'Open Wallet and choose Fund Wallet. Paystack accepts card and bank payments. You can add from ₦100 up to ₦1,000,000 per top up.',
-  },
-];
+function getFaqs(brandName: string): FaqItem[] {
+  return [
+    {
+      q: `How much is airtime on ${brandName}?`,
+      a: `You choose the amount you want to send. The amount is shown in naira before you confirm. ${brandName} does not use fixed airtime plans.`,
+    },
+    {
+      q: 'Can I buy airtime for MTN, Airtel, Glo and 9mobile?',
+      a: `Yes. ${brandName} supports airtime top up for MTN, Airtel, Glo and 9mobile. Payment is in naira from your ${brandName} wallet.`,
+    },
+    {
+      q: `How do I buy airtime on ${brandName}?`,
+      a: 'Create a free account, fund your wallet with Paystack, open Airtime, choose the network, enter the phone number and amount, then confirm with your PIN. Your receipt is saved in your account.',
+    },
+    {
+      q: 'Do I need a PIN to buy airtime?',
+      a: 'Yes. Every purchase asks for your transaction PIN before it is sent to the network.',
+    },
+    {
+      q: `How do I fund my ${brandName} wallet?`,
+      a: 'Open Wallet and choose Fund Wallet. Paystack accepts card and bank payments. You can add from ₦100 up to ₦1,000,000 per top up.',
+    },
+  ];
+}
 
 export default function AirtimePage() {
+  const brand = getBrand();
+  const FAQS = getFaqs(brand.name);
   const jsonLd = [
     breadcrumbJsonLd([
       { name: 'Home', path: '/' },
@@ -73,7 +80,7 @@ export default function AirtimePage() {
               Buy airtime online in Nigeria
             </h1>
             <p className="mt-5 max-w-2xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-              Top up MTN, Airtel, Glo and 9mobile from one ZenVTU wallet. You choose the amount,
+              Top up MTN, Airtel, Glo and 9mobile from one {brand.name} wallet. You choose the amount,
               see the price in naira, confirm with your PIN and get a receipt.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
@@ -102,7 +109,7 @@ export default function AirtimePage() {
               </h2>
               <p className="mt-4 text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)]">
                 Airtime has no fixed bundles. You pick the amount you want to send. The amount is
-                shown in naira before you confirm, and that amount is paid from your ZenVTU
+                shown in naira before you confirm, and that amount is paid from your {brand.name}
                 wallet.
               </p>
               <div className="mt-6 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
@@ -125,11 +132,11 @@ export default function AirtimePage() {
 
             <div>
               <h2 className="font-display text-[length:clamp(1.625rem,3.5vw,2.25rem)] font-bold leading-[1.12] text-[var(--color-text)]">
-                How to buy airtime on ZenVTU
+                How to buy airtime on {brand.name}
               </h2>
               <ol className="mt-6 space-y-4">
                 {[
-                  'Create a free ZenVTU account with your Nigerian phone number.',
+                  `Create a free ${brand.name} account with your Nigerian phone number.`,
                   'Fund your wallet with Paystack. Add from ₦100 up to ₦1,000,000.',
                   'Open Airtime, choose MTN, Airtel, Glo or 9mobile, then enter the phone number and amount.',
                   'Check the amount in naira and confirm with your PIN. Your receipt is saved in your account.',

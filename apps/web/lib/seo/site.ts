@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
+import { getBrand } from '@/lib/brand-server';
+import type { Brand } from '@/lib/brand';
 
-export const SITE_URL = 'https://zenvtu.com';
-export const SITE_NAME = 'ZenVTU';
 export const SITE_LOCALE = 'en_NG';
 export const OG_IMAGE_PATH = '/brand/og-image.png';
 export const OG_IMAGE_WIDTH = 1200;
@@ -11,9 +11,9 @@ export const LOGO_PATH = '/brand/zenvtu-mark.png';
 /** Real timestamp of the last content/catalogue deploy. */
 export const SITE_LAST_MODIFIED = new Date();
 
-export function absoluteUrl(path: string): string {
+export function absoluteUrl(path: string, brand: Brand = getBrand()): string {
   if (/^https?:\/\//.test(path)) return path;
-  return `${SITE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+  return `${brand.url}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 interface PageMetaInput {
@@ -29,14 +29,15 @@ export function pageMetadata({
   path,
   noIndex = false,
 }: PageMetaInput): Metadata {
-  const url = absoluteUrl(path);
+  const brand = getBrand();
+  const url = absoluteUrl(path, brand);
   return {
     title: { absolute: title },
     description,
     alternates: { canonical: url },
     openGraph: {
       type: 'website',
-      siteName: SITE_NAME,
+      siteName: brand.name,
       locale: SITE_LOCALE,
       url,
       title,
@@ -46,7 +47,7 @@ export function pageMetadata({
           url: OG_IMAGE_PATH,
           width: OG_IMAGE_WIDTH,
           height: OG_IMAGE_HEIGHT,
-          alt: 'ZenVTU — cheap mobile data, airtime and bills in Nigeria',
+          alt: brand.ogAlt,
         },
       ],
     },
@@ -60,62 +61,65 @@ export function pageMetadata({
   };
 }
 
-export const organizationJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'Organization',
-  '@id': `${SITE_URL}/#organization`,
-  name: SITE_NAME,
-  alternateName: 'ZenVTU Nigeria',
-  url: SITE_URL,
-  logo: {
-    '@type': 'ImageObject',
-    url: absoluteUrl(LOGO_PATH),
-    width: 256,
-    height: 256,
-  },
-  image: absoluteUrl(OG_IMAGE_PATH),
-  description:
-    'ZenVTU is a Nigerian wallet for cheap mobile data, airtime, electricity and cable TV payments. Powered by Elite Edutech Systems.',
-  parentOrganization: {
+export function organizationJsonLd(brand: Brand = getBrand()) {
+  return {
+    '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: 'Elite Edutech Systems',
-  },
-  areaServed: {
-    '@type': 'Country',
-    name: 'Nigeria',
-  },
-  contactPoint: {
-    '@type': 'ContactPoint',
-    contactType: 'customer support',
-    url: `${SITE_URL}/register`,
-    availableLanguage: ['en'],
-  },
-};
-
-export const websiteJsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'WebSite',
-  '@id': `${SITE_URL}/#website`,
-  name: SITE_NAME,
-  url: SITE_URL,
-  inLanguage: 'en-NG',
-  publisher: { '@id': `${SITE_URL}/#organization` },
-  potentialAction: {
-    '@type': 'SearchAction',
-    target: {
-      '@type': 'EntryPoint',
-      urlTemplate: `${SITE_URL}/prices?q={search_term_string}`,
+    '@id': `${brand.url}/#organization`,
+    name: brand.name,
+    alternateName: brand.alternateName,
+    url: brand.url,
+    logo: {
+      '@type': 'ImageObject',
+      url: absoluteUrl(LOGO_PATH, brand),
+      width: 256,
+      height: 256,
     },
-    'query-input': 'required name=search_term_string',
-  },
-};
+    image: absoluteUrl(OG_IMAGE_PATH, brand),
+    description: brand.description,
+    parentOrganization: {
+      '@type': 'Organization',
+      name: 'Elite Edutech Systems',
+    },
+    areaServed: {
+      '@type': 'Country',
+      name: 'Nigeria',
+    },
+    contactPoint: {
+      '@type': 'ContactPoint',
+      contactType: 'customer support',
+      url: `${brand.url}/register`,
+      availableLanguage: ['en'],
+    },
+  };
+}
+
+export function websiteJsonLd(brand: Brand = getBrand()) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': `${brand.url}/#website`,
+    name: brand.name,
+    url: brand.url,
+    inLanguage: 'en-NG',
+    publisher: { '@id': `${brand.url}/#organization` },
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: {
+        '@type': 'EntryPoint',
+        urlTemplate: `${brand.url}/prices?q={search_term_string}`,
+      },
+      'query-input': 'required name=search_term_string',
+    },
+  };
+}
 
 export interface BreadcrumbItem {
   name: string;
   path: string;
 }
 
-export function breadcrumbJsonLd(items: BreadcrumbItem[]) {
+export function breadcrumbJsonLd(items: BreadcrumbItem[], brand: Brand = getBrand()) {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -123,7 +127,7 @@ export function breadcrumbJsonLd(items: BreadcrumbItem[]) {
       '@type': 'ListItem',
       position: index + 1,
       name: item.name,
-      item: absoluteUrl(item.path),
+      item: absoluteUrl(item.path, brand),
     })),
   };
 }

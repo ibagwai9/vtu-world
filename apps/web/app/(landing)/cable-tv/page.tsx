@@ -6,36 +6,43 @@ import { Breadcrumbs } from '@/components/features/seo/breadcrumbs';
 import { FaqList } from '@/components/features/seo/faq-list';
 import { JsonLd } from '@/components/features/seo/json-ld';
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata, type FaqItem } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
 const PATH = '/cable-tv';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Cable TV Subscription in Nigeria | ZenVTU',
-  description:
-    'Cable TV subscription is coming soon on ZenVTU. Renew DSTV, GOtv and StarTimes in naira from your wallet and get a receipt for every payment.',
-  path: PATH,
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Cable TV Subscription in Nigeria | ${brand.name}`,
+    description: `Cable TV subscription is coming soon on ${brand.name}. Renew DSTV, GOtv and StarTimes in naira from your wallet and get a receipt for every payment.`,
+    path: PATH,
+  });
+}
 
-const FAQS: FaqItem[] = [
-  {
-    q: 'Can I renew cable TV on ZenVTU now?',
-    a: 'Not yet. Cable TV subscription is coming soon on ZenVTU. Airtime and mobile data are live now.',
-  },
-  {
-    q: 'Which cable TV providers will ZenVTU support?',
-    a: 'ZenVTU is planning support for DSTV, GOtv and StarTimes. The list of packages and prices will be shown when the service goes live.',
-  },
-  {
-    q: 'How much will cable TV cost on ZenVTU?',
-    a: 'ZenVTU has not listed cable TV prices yet because the service is not live. The package price will be shown in naira before you confirm.',
-  },
-  {
-    q: 'How will cable TV renewal work on ZenVTU?',
-    a: 'You will create an account, fund your wallet with Paystack, open Cable TV, enter your smartcard or IUC number, choose a package, then confirm with your PIN and get a receipt.',
-  },
-];
+function getFaqs(brandName: string): FaqItem[] {
+  return [
+    {
+      q: `Can I renew cable TV on ${brandName} now?`,
+      a: `Not yet. Cable TV subscription is coming soon on ${brandName}. Airtime and mobile data are live now.`,
+    },
+    {
+      q: `Which cable TV providers will ${brandName} support?`,
+      a: `${brandName} is planning support for DSTV, GOtv and StarTimes. The list of packages and prices will be shown when the service goes live.`,
+    },
+    {
+      q: `How much will cable TV cost on ${brandName}?`,
+      a: `${brandName} has not listed cable TV prices yet because the service is not live. The package price will be shown in naira before you confirm.`,
+    },
+    {
+      q: `How will cable TV renewal work on ${brandName}?`,
+      a: 'You will create an account, fund your wallet with Paystack, open Cable TV, enter your smartcard or IUC number, choose a package, then confirm with your PIN and get a receipt.',
+    },
+  ];
+}
 
 export default function CableTvPage() {
+  const brand = getBrand();
+  const FAQS = getFaqs(brand.name);
   const jsonLd = [
     breadcrumbJsonLd([
       { name: 'Home', path: '/' },
@@ -67,8 +74,8 @@ export default function CableTvPage() {
               Cable TV subscription in Nigeria
             </h1>
             <p className="mt-5 max-w-2xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-              Cable TV renewal is coming soon on ZenVTU. This page will list packages, prices in
-              naira and the steps to renew DSTV, GOtv and StarTimes from your ZenVTU wallet.
+              Cable TV renewal is coming soon on {brand.name}. This page will list packages, prices in
+              naira and the steps to renew DSTV, GOtv and StarTimes from your {brand.name} wallet.
             </p>
             <div className="mt-8 inline-flex items-center rounded-full bg-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] px-4 py-2 text-[length:var(--font-size-sm)] font-semibold text-[var(--color-primary)]">
               Coming soon
@@ -83,8 +90,8 @@ export default function CableTvPage() {
                 What to expect
               </h2>
               <p className="mt-4 text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)]">
-                ZenVTU is planning cable TV renewals for DSTV, GOtv and StarTimes. You will pay
-                in naira from your ZenVTU wallet, see the package price before you confirm, and
+                {brand.name} is planning cable TV renewals for DSTV, GOtv and StarTimes. You will pay
+                in naira from your {brand.name} wallet, see the package price before you confirm, and
                 get a receipt for every payment.
               </p>
               <p className="mt-4 text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)]">
@@ -93,7 +100,7 @@ export default function CableTvPage() {
               </p>
               <div className="mt-6 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
                 <p className="text-[length:var(--font-size-sm)] font-semibold text-[var(--color-text)]">
-                  Live right now on ZenVTU
+                  Live right now on {brand.name}
                 </p>
                 <ul className="mt-3 space-y-2 text-[length:var(--font-size-sm)]">
                   <li>
@@ -118,7 +125,7 @@ export default function CableTvPage() {
               </h2>
               <ol className="mt-6 space-y-4">
                 {[
-                  'Create a free ZenVTU account and fund your wallet with Paystack.',
+                  `Create a free ${brand.name} account and fund your wallet with Paystack.`,
                   'Open Cable TV and choose your provider: DSTV, GOtv or StarTimes.',
                   'Enter your smartcard or IUC number and choose a package.',
                   'Check the price in naira, confirm with your PIN and get your receipt.',

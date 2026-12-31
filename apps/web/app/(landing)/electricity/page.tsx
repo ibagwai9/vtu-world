@@ -6,36 +6,43 @@ import { Breadcrumbs } from '@/components/features/seo/breadcrumbs';
 import { FaqList } from '@/components/features/seo/faq-list';
 import { JsonLd } from '@/components/features/seo/json-ld';
 import { breadcrumbJsonLd, faqJsonLd, pageMetadata, type FaqItem } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
 const PATH = '/electricity';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Pay Electricity Bills Online in Nigeria | ZenVTU',
-  description:
-    'Electricity bill payment is coming soon on ZenVTU. Prepaid and postpaid meter top-ups will let you pay in naira and get a token and receipt.',
-  path: PATH,
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Pay Electricity Bills Online in Nigeria | ${brand.name}`,
+    description: `Electricity bill payment is coming soon on ${brand.name}. Prepaid and postpaid meter top-ups will let you pay in naira and get a token and receipt.`,
+    path: PATH,
+  });
+}
 
-const FAQS: FaqItem[] = [
-  {
-    q: 'Can I pay my electricity bill on ZenVTU now?',
-    a: 'Not yet. Electricity bill payment is coming soon on ZenVTU. Airtime and mobile data are live now.',
-  },
-  {
-    q: 'Which meters will ZenVTU support?',
-    a: 'ZenVTU is building prepaid and postpaid meter top-ups. When the service goes live, you will enter your meter number and confirm the amount in naira.',
-  },
-  {
-    q: 'How much will electricity cost on ZenVTU?',
-    a: 'ZenVTU has not listed electricity prices yet because the service is not live. The amount will be shown in naira before you confirm.',
-  },
-  {
-    q: 'How will electricity payment work on ZenVTU?',
-    a: 'You will create an account, fund your wallet with Paystack, open Electricity, enter your meter details, confirm with your PIN and get a receipt. Prepaid tokens will be delivered to you.',
-  },
-];
+function getFaqs(brandName: string): FaqItem[] {
+  return [
+    {
+      q: `Can I pay my electricity bill on ${brandName} now?`,
+      a: `Not yet. Electricity bill payment is coming soon on ${brandName}. Airtime and mobile data are live now.`,
+    },
+    {
+      q: `Which meters will ${brandName} support?`,
+      a: `${brandName} is building prepaid and postpaid meter top-ups. When the service goes live, you will enter your meter number and confirm the amount in naira.`,
+    },
+    {
+      q: `How much will electricity cost on ${brandName}?`,
+      a: `${brandName} has not listed electricity prices yet because the service is not live. The amount will be shown in naira before you confirm.`,
+    },
+    {
+      q: `How will electricity payment work on ${brandName}?`,
+      a: 'You will create an account, fund your wallet with Paystack, open Electricity, enter your meter details, confirm with your PIN and get a receipt. Prepaid tokens will be delivered to you.',
+    },
+  ];
+}
 
 export default function ElectricityPage() {
+  const brand = getBrand();
+  const FAQS = getFaqs(brand.name);
   const jsonLd = [
     breadcrumbJsonLd([
       { name: 'Home', path: '/' },
@@ -67,7 +74,7 @@ export default function ElectricityPage() {
               Pay electricity bills online in Nigeria
             </h1>
             <p className="mt-5 max-w-2xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-              Electricity bill payment is coming soon on ZenVTU. This page will list the steps,
+              Electricity bill payment is coming soon on {brand.name}. This page will list the steps,
               prices in naira and meter top-ups when the service goes live.
             </p>
             <div className="mt-8 inline-flex items-center rounded-full bg-[color-mix(in_srgb,var(--color-primary)_10%,transparent)] px-4 py-2 text-[length:var(--font-size-sm)] font-semibold text-[var(--color-primary)]">
@@ -83,8 +90,8 @@ export default function ElectricityPage() {
                 What to expect
               </h2>
               <p className="mt-4 text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)]">
-                ZenVTU is building prepaid and postpaid meter top-ups. When the service is live,
-                you will pay in naira from your ZenVTU wallet and get a receipt. Prepaid tokens
+                {brand.name} is building prepaid and postpaid meter top-ups. When the service is live,
+                you will pay in naira from your {brand.name} wallet and get a receipt. Prepaid tokens
                 will be delivered to you.
               </p>
               <p className="mt-4 text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)]">
@@ -93,7 +100,7 @@ export default function ElectricityPage() {
               </p>
               <div className="mt-6 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
                 <p className="text-[length:var(--font-size-sm)] font-semibold text-[var(--color-text)]">
-                  Live right now on ZenVTU
+                  Live right now on {brand.name}
                 </p>
                 <ul className="mt-3 space-y-2 text-[length:var(--font-size-sm)]">
                   <li>
@@ -118,7 +125,7 @@ export default function ElectricityPage() {
               </h2>
               <ol className="mt-6 space-y-4">
                 {[
-                  'Create a free ZenVTU account and fund your wallet with Paystack.',
+                  `Create a free ${brand.name} account and fund your wallet with Paystack.`,
                   'Open Electricity and choose prepaid or postpaid.',
                   'Enter your meter number and the amount you want to pay in naira.',
                   'Check the price, confirm with your PIN and get your receipt. Prepaid tokens are delivered to you.',

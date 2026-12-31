@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@/components/ui/logo';
+import { getBrand } from '@/lib/brand-server';
 
 const LINKS = [
   { label: 'Data prices', href: '/data' },
@@ -10,10 +11,11 @@ const LINKS = [
 ];
 
 export function PublicNav() {
+  const brand = getBrand();
   return (
     <header className="sticky top-0 z-50 border-b border-[var(--color-border)] bg-[color-mix(in_srgb,var(--color-bg)_88%,transparent)] backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 py-3 lg:px-8">
-        <Link href="/" aria-label="ZenVTU home" className="rounded-[var(--radius-sm)]">
+        <Link href="/" aria-label={`${brand.name} home`} className="rounded-[var(--radius-sm)]">
           <Logo size="md" />
         </Link>
 

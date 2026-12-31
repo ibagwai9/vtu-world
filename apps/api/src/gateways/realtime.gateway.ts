@@ -28,9 +28,14 @@ import { OnEvent } from '@nestjs/event-emitter';
  * Security: JWT in handshake auth, users join private rooms.
  * Never emit sensitive full data — emit a signal, client re-fetches via API.
  */
+const wsOrigins = (process.env.WS_CORS_ORIGIN ?? process.env.CORS_ORIGINS ?? 'http://localhost:3000')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 @WebSocketGateway({
   cors: {
-    origin: process.env.WS_CORS_ORIGIN ?? 'http://localhost:3000',
+    origin: wsOrigins,
     credentials: true,
   },
   namespace: '/realtime',

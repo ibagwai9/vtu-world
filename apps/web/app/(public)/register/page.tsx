@@ -1,12 +1,16 @@
 import type { Metadata } from 'next';
 import { RegisterForm } from '@/components/features/auth/register-form';
 import { pageMetadata } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Create a Free ZenVTU Account',
-  description: 'Create a free ZenVTU account and buy cheap mobile data and airtime in naira.',
-  path: '/register',
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Create a Free ${brand.name} Account`,
+    description: `Create a free ${brand.name} account and buy cheap mobile data and airtime in naira.`,
+    path: '/register',
+  });
+}
 
 export default function RegisterPage() {
   return (

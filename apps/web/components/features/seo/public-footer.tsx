@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@/components/ui/logo';
+import { getBrand } from '@/lib/brand-server';
 
 const DATA_LINKS = [
   { label: 'Cheap mobile data', href: '/data' },
@@ -23,6 +24,7 @@ const ACCOUNT_LINKS = [
 ];
 
 export function PublicFooter() {
+  const brand = getBrand();
   return (
     <footer className="border-t border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="mx-auto w-full max-w-6xl px-5 py-12 lg:px-8 lg:py-16">
@@ -34,7 +36,7 @@ export function PublicFooter() {
               receipt-backed.
             </p>
             <p className="mt-3 text-[length:var(--font-size-xs)] font-medium text-[var(--color-muted-2)]">
-              zenvtu.com · Powered by Elite Edutech Systems
+              {brand.domain} · Powered by Elite Edutech Systems
             </p>
           </div>
 
@@ -85,7 +87,7 @@ export function PublicFooter() {
         </div>
 
         <div className="mt-10 flex flex-col gap-3 border-t border-[var(--color-border)] pt-6 text-[length:var(--font-size-xs)] text-[var(--color-muted)] lg:flex-row lg:items-center lg:justify-between">
-          <p>© {new Date().getFullYear()} ZenVTU. All rights reserved. Powered by Elite Edutech Systems.</p>
+          <p>© {new Date().getFullYear()} {brand.name}. All rights reserved. Powered by Elite Edutech Systems.</p>
           <p>Wallet funding secured by Paystack.</p>
         </div>
       </div>

@@ -15,21 +15,25 @@ import {
   getBundles,
 } from '@/lib/seo/catalog';
 import { absoluteUrl, breadcrumbJsonLd, pageMetadata } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
 const PATH = '/prices';
 
-export const metadata: Metadata = pageMetadata({
-  title: 'Mobile Data Prices in Nigeria: Full List | ZenVTU',
-  description:
-    'See all ZenVTU data bundle prices in naira for MTN, Airtel, Glo and 9mobile. Compare size, validity and price, then buy from your wallet.',
-  path: PATH,
-});
+export function generateMetadata(): Metadata {
+  const brand = getBrand();
+  return pageMetadata({
+    title: `Mobile Data Prices in Nigeria: Full List | ${brand.name}`,
+    description: `See all ${brand.name} data bundle prices in naira for MTN, Airtel, Glo and 9mobile. Compare size, validity and price, then buy from your wallet.`,
+    path: PATH,
+  });
+}
 
 type PageProps = {
   searchParams: { q?: string | string[] };
 };
 
 export default function PricesPage({ searchParams }: PageProps) {
+  const brand = getBrand();
   const rawQuery = Array.isArray(searchParams.q) ? searchParams.q[0] : searchParams.q;
   const query = (rawQuery ?? '').trim().slice(0, 80);
   const allBundles = getBundles();
@@ -55,7 +59,12 @@ export default function PricesPage({ searchParams }: PageProps) {
       { name: 'Data prices', path: '/data' },
       { name: 'All bundle prices', path: PATH },
     ]),
-    bundleItemListJsonLd('ZenVTU mobile data bundle prices in naira', filtered, absoluteUrl(PATH)),
+    bundleItemListJsonLd(
+      `${brand.name} mobile data bundle prices in naira`,
+      filtered,
+      absoluteUrl(PATH, brand),
+      `${brand.url}/#organization`,
+    ),
   ];
 
   return (
@@ -79,8 +88,8 @@ export default function PricesPage({ searchParams }: PageProps) {
               Mobile data prices in Nigeria
             </h1>
             <p className="mt-5 max-w-2xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-              Every active data bundle on ZenVTU for MTN, Airtel, Glo and 9mobile, with the price
-              in naira, data size and validity. Prices are from the ZenVTU catalogue and were last
+              Every active data bundle on {brand.name} for MTN, Airtel, Glo and 9mobile, with the price
+              in naira, data size and validity. Prices are from the {brand.name} catalogue and were last
               updated on {snapshotDate}.
             </p>
 

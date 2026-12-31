@@ -26,6 +26,7 @@ import { Public } from '../../common/decorators/public.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { Request } from 'express';
+import { brandFromRequest } from '../../common/brand';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -46,6 +47,7 @@ export class AuthController {
       req.headers['x-device-id'] as string | undefined,
       req.headers['x-device-name'] as string | undefined,
       req.ip,
+      brandFromRequest(req),
     );
   }
 
@@ -63,8 +65,8 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @ApiOperation({ summary: 'Request an OTP code' })
-  requestOtp(@Body() dto: OtpRequestDto) {
-    return this.otp.generateAndSend(dto.phone, dto.purpose);
+  requestOtp(@Body() dto: OtpRequestDto, @Req() req: Request) {
+    return this.otp.generateAndSend(dto.phone, dto.purpose, brandFromRequest(req));
   }
 
   @Public()
@@ -140,8 +142,8 @@ export class AuthController {
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Send a PIN reset OTP to the signed-in user\'s phone' })
-  requestPinReset(@CurrentUser() user: { sub: string }) {
-    return this.auth.requestPinReset(user.sub);
+  requestPinReset(@CurrentUser() user: { sub: string }, @Req() req: Request) {
+    return this.auth.requestPinReset(user.sub, brandFromRequest(req));
   }
 
   @UseGuards(JwtAuthGuard)

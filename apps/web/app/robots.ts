@@ -1,7 +1,10 @@
 import type { MetadataRoute } from 'next';
-import { SITE_URL } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
+
+export const dynamic = 'force-dynamic';
 
 export default function robots(): MetadataRoute.Robots {
+  const brand = getBrand();
   return {
     rules: [
       {
@@ -21,7 +24,7 @@ export default function robots(): MetadataRoute.Robots {
         ],
       },
     ],
-    sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
+    sitemap: `${brand.url}/sitemap.xml`,
+    host: brand.url,
   };
 }

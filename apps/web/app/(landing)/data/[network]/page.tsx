@@ -27,28 +27,26 @@ import {
   pageMetadata,
   type FaqItem,
 } from '@/lib/seo/site';
+import { getBrand } from '@/lib/brand-server';
 
 type PageProps = {
   params: { network: string };
 };
 
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-  return NETWORKS.map((network) => ({ network: network.slug }));
-}
+export const dynamic = 'force-dynamic';
 
 export function generateMetadata({ params }: PageProps): Metadata {
   if (!isNetworkSlug(params.network)) return {};
+  const brand = getBrand();
   const network = getNetwork(params.network)!;
   const bundles = getBundles(network.slug);
   const cheapest1Gb = getCheapestAtSize(bundles, 1024);
 
   return pageMetadata({
-    title: `${network.name} Data Prices and Plans in Nigeria | ZenVTU`,
+    title: `${network.name} Data Prices and Plans in Nigeria | ${brand.name}`,
     description: `Cheap ${network.name} data bundles in Nigeria. See all ${bundles.length} ${network.name} plans, prices in naira, validity and price per GB.${
       cheapest1Gb ? ` 1GB from ${formatNaira(cheapest1Gb.priceKobo)}.` : ''
-    } Buy on ZenVTU.`,
+    } Buy on ${brand.name}.`,
     path: `/data/${network.slug}`,
   });
 }
@@ -60,40 +58,41 @@ function summary(bundle: CatalogBundle): string {
 
 export default function NetworkDataPage({ params }: PageProps) {
   if (!isNetworkSlug(params.network)) notFound();
+  const brand = getBrand();
   const network = getNetwork(params.network)!;
   const bundles = getBundles(network.slug);
   const cheapest = getCheapestBundle(bundles);
   const cheapest1Gb = getCheapestAtSize(bundles, 1024);
   const bestPerGb = getCheapestPerGb(bundles);
   const path = `/data/${network.slug}`;
-  const url = absoluteUrl(path);
+  const url = absoluteUrl(path, brand);
 
   const faqs: FaqItem[] = [
     {
-      q: `What is the cheapest ${network.name} data plan on ZenVTU?`,
+      q: `What is the cheapest ${network.name} data plan on ${brand.name}?`,
       a: cheapest
-        ? `The cheapest ${network.name} bundle on ZenVTU is ${summary(cheapest)}. Prices are in naira.`
-        : `ZenVTU lists current ${network.name} bundle prices in naira on this page.`,
+        ? `The cheapest ${network.name} bundle on ${brand.name} is ${summary(cheapest)}. Prices are in naira.`
+        : `${brand.name} lists current ${network.name} bundle prices in naira on this page.`,
     },
     {
       q: `How much is 1GB of ${network.name} data?`,
       a: cheapest1Gb
-        ? `The cheapest 1GB ${network.name} bundle on ZenVTU is ${summary(cheapest1Gb)}. Open the full table above to compare other 1GB plans.`
-        : `ZenVTU lists current ${network.name} data prices in naira on this page.`,
+        ? `The cheapest 1GB ${network.name} bundle on ${brand.name} is ${summary(cheapest1Gb)}. Open the full table above to compare other 1GB plans.`
+        : `${brand.name} lists current ${network.name} data prices in naira on this page.`,
     },
     {
       q: `Which ${network.name} bundle has the lowest price per GB?`,
       a: bestPerGb
-        ? `The lowest price per GB on ZenVTU for ${network.name} is ${summary(bestPerGb.bundle)}, which works out to ${formatNaira(bestPerGb.perGbKobo)} per GB.`
-        : `ZenVTU lists current ${network.name} data prices in naira on this page.`,
+        ? `The lowest price per GB on ${brand.name} for ${network.name} is ${summary(bestPerGb.bundle)}, which works out to ${formatNaira(bestPerGb.perGbKobo)} per GB.`
+        : `${brand.name} lists current ${network.name} data prices in naira on this page.`,
     },
     {
-      q: `How do I buy ${network.name} data on ZenVTU?`,
-      a: `Create a free ZenVTU account, fund your wallet with Paystack, open Data, choose ${network.name} and your bundle, enter the phone number, then confirm with your PIN. Your receipt is saved in your account.`,
+      q: `How do I buy ${network.name} data on ${brand.name}?`,
+      a: `Create a free ${brand.name} account, fund your wallet with Paystack, open Data, choose ${network.name} and your bundle, enter the phone number, then confirm with your PIN. Your receipt is saved in your account.`,
     },
     {
-      q: 'Can I buy data for other networks on ZenVTU?',
-      a: 'Yes. ZenVTU sells data bundles for MTN, Airtel, Glo and 9mobile, and you pay in naira from your ZenVTU wallet.',
+      q: `Can I buy data for other networks on ${brand.name}?`,
+      a: `Yes. ${brand.name} sells data bundles for MTN, Airtel, Glo and 9mobile, and you pay in naira from your ${brand.name} wallet.`,
     },
   ];
 
@@ -104,7 +103,12 @@ export default function NetworkDataPage({ params }: PageProps) {
       { name: `${network.name} data`, path },
     ]),
     faqJsonLd(faqs),
-    bundleItemListJsonLd(`${network.name} data bundles and prices in naira`, bundles, url),
+    bundleItemListJsonLd(
+      `${network.name} data bundles and prices in naira`,
+      bundles,
+      url,
+      `${brand.url}/#organization`,
+    ),
   ];
 
   return (
@@ -131,8 +135,8 @@ export default function NetworkDataPage({ params }: PageProps) {
               Cheap {network.name} data prices in Nigeria
             </h1>
             <p className="mt-5 max-w-2xl text-[length:var(--font-size-base)] leading-[var(--line-height-loose)] text-[var(--color-muted)] lg:text-[length:var(--font-size-lg)]">
-              Compare all {bundles.length} active {network.name} data bundles on ZenVTU. Every
-              price is in naira. Pick a size and validity, buy from your ZenVTU wallet and get a
+              Compare all {bundles.length} active {network.name} data bundles on {brand.name}. Every
+              price is in naira. Pick a size and validity, buy from your {brand.name} wallet and get a
               receipt.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
@@ -237,7 +241,7 @@ export default function NetworkDataPage({ params }: PageProps) {
             </div>
             <p className="mt-4 text-[length:var(--font-size-xs)] text-[var(--color-muted)]">
               Price per GB is the bundle price divided by the data size. Prices come from the
-              ZenVTU product list.
+              {brand.name} product list.
             </p>
           </div>
         </section>
@@ -249,11 +253,11 @@ export default function NetworkDataPage({ params }: PageProps) {
                 id="buy-steps"
                 className="font-display text-[length:clamp(1.625rem,3.5vw,2.25rem)] font-bold leading-[1.12] text-[var(--color-text)]"
               >
-                How to buy {network.name} data on ZenVTU
+                How to buy {network.name} data on {brand.name}
               </h2>
               <ol className="mt-6 space-y-4">
                 {[
-                  'Create a free ZenVTU account with your Nigerian phone number.',
+                  `Create a free ${brand.name} account with your Nigerian phone number.`,
                   `Fund your wallet with Paystack, then open Data and choose ${network.name}.`,
                   'Pick a bundle, enter the phone number and check the price in naira.',
                   'Confirm with your PIN. The receipt appears in your account.',
@@ -311,7 +315,7 @@ export default function NetworkDataPage({ params }: PageProps) {
                 </li>
               </ul>
               <p className="mt-5 text-[length:var(--font-size-sm)] leading-[var(--line-height-loose)] text-[var(--color-muted)]">
-                ZenVTU works with MTN, Airtel, Glo and 9mobile. Prices are in naira.
+                {brand.name} works with MTN, Airtel, Glo and 9mobile. Prices are in naira.
               </p>
             </div>
           </div>

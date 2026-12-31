@@ -11,6 +11,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { Menu, X } from 'lucide-react';
 import { Logo } from '@/components/ui/logo';
+import { useBrand } from '@/components/providers/brand-provider';
 
 const LINKS = [
   { label: 'Data prices', href: '/data' },
@@ -21,6 +22,7 @@ const LINKS = [
 ];
 
 export function LandingNav() {
+  const brand = useBrand();
   const [open, setOpen] = React.useState(false);
 
   function close() {
@@ -34,7 +36,7 @@ export function LandingNav() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 lg:h-20 lg:px-8">
         <Link
           href="/"
-          aria-label="ZenVTU home"
+          aria-label={`${brand.name} home`}
           className="rounded-[var(--radius-sm)]"
           onClick={close}
         >

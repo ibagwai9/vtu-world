@@ -18,6 +18,7 @@ import type { LoginDto, RefreshTokenDto } from './dto/login.dto';
 import type { SetPinDto, ChangePinDto, VerifyPinDto, VerifyPinResetDto, ResetPinDto } from './dto/pin.dto';
 import type { ResetPasswordDto } from './dto/reset-password.dto';
 import type { UserProfile } from '@vtu/shared-types';
+import { ZENVTU_BRAND, type ApiBrand } from '../../common/brand';
 
 const PIN_MAX_ATTEMPTS = 5;
 const PIN_LOCKOUT_MINUTES = 15;
@@ -38,6 +39,7 @@ export class AuthService {
     deviceId?: string,
     deviceName?: string,
     ipAddress?: string,
+    brand: ApiBrand = ZENVTU_BRAND,
   ): Promise<{ message: string } | (IssuedTokens & { user: UserProfile })> {
     // Check phone uniqueness
     const exists = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
@@ -101,7 +103,7 @@ export class AuthService {
     // Production: send OTP for phone verification. The account already exists, so
     // keep the response successful even if the SMS fails; the user can resend the code.
     try {
-      await this.otp.generateAndSend(dto.phone, 'register');
+      await this.otp.generateAndSend(dto.phone, 'register', brand);
     } catch (err) {
       this.logger.error(
         `Failed to send registration OTP for ${dto.phone}: ${(err as Error).message}`,
@@ -273,7 +275,10 @@ export class AuthService {
   }
 
   /** Send a reset-PIN OTP to the signed-in user's own phone number. */
-  async requestPinReset(userId: string): Promise<{ message: string }> {
+  async requestPinReset(
+    userId: string,
+    brand: ApiBrand = ZENVTU_BRAND,
+  ): Promise<{ message: string }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { phone: true, isSuspended: true },
@@ -282,7 +287,7 @@ export class AuthService {
     if (user.isSuspended) {
       throw new ForbiddenException('Your account has been suspended. Please contact support.');
     }
-    await this.otp.generateAndSend(user.phone, 'reset_pin');
+    await this.otp.generateAndSend(user.phone, 'reset_pin', brand);
     return { message: 'Verification code sent to your phone.' };
   }
 

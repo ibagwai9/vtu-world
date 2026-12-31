@@ -12,6 +12,7 @@ import axios from 'axios';
 import type { Prisma, VirtualAccount } from '@prisma/client';
 import { MonnifyService, type MonnifyAccount } from './monnify.service';
 import { PaystackService } from './paystack.service';
+import { ZENVTU_BRAND, type ApiBrand } from '../../common/brand';
 
 @Injectable()
 export class WalletsService {
@@ -38,7 +39,10 @@ export class WalletsService {
     };
   }
 
-  async getOrCreateVirtualAccount(userId: string): Promise<{
+  async getOrCreateVirtualAccount(
+    userId: string,
+    brand: ApiBrand = ZENVTU_BRAND,
+  ): Promise<{
     id: string;
     provider: string;
     accountReference: string;
@@ -65,9 +69,9 @@ export class WalletsService {
     });
     if (!user) throw new NotFoundException('User not found');
 
-    const accountName = `ZenVTU ${user.phone}`.slice(0, 100);
-    const customerEmail = user.email ?? `${user.phone}@zenvtu.com`;
-    const customerName = `ZenVTU Customer ${user.phone}`.slice(0, 100);
+    const accountName = `${brand.name} ${user.phone}`.slice(0, 100);
+    const customerEmail = user.email ?? `${user.phone}@${brand.emailDomain}`;
+    const customerName = `${brand.name} Customer ${user.phone}`.slice(0, 100);
 
     let created: {
       accountReference: string;
@@ -80,14 +84,19 @@ export class WalletsService {
     if (usePaystack) {
       const customerCode = await this.paystack.createCustomer({
         email: customerEmail,
-        firstName: 'ZenVTU',
+        firstName: brand.name,
         lastName: 'Customer',
         phone: user.phone,
       });
-      created = { ...(await this.paystack.createDedicatedAccount(customerCode)), contractCode: null };
+      const dva = await this.paystack.createDedicatedAccount(customerCode);
+      created = {
+        ...dva,
+        accountReference: `${brand.key}_${dva.accountReference.replace(/^zenvtu_/, '')}`,
+        contractCode: null,
+      };
     } else {
       const monnifyAccount = await this.monnify.createReservedAccount({
-        accountReference: `zenvtu_${userId}`,
+        accountReference: `${brand.key}_${userId}`,
         accountName,
         customerEmail,
         customerName,
@@ -303,7 +312,11 @@ export class WalletsService {
     return 0;
   }
 
-  async initiateFunding(userId: string, amountKobo: number): Promise<{
+  async initiateFunding(
+    userId: string,
+    amountKobo: number,
+    brand: ApiBrand = ZENVTU_BRAND,
+  ): Promise<{
     paymentUrl: string;
     reference: string;
     amountKobo: number;
@@ -332,10 +345,11 @@ export class WalletsService {
       }>(
         'https://api.paystack.co/transaction/initialize',
         {
-          email: user.email ?? `${user.phone}@vtu.app`,
+          email: user.email ?? `${user.phone}@${brand.emailDomain}`,
           amount: amountKobo, // Paystack uses kobo already
           reference,
-          metadata: { userId },
+          callback_url: `${brand.url}/wallet`,
+          metadata: { userId, brand: brand.key },
         },
         {
           headers: {

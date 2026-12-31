@@ -19,6 +19,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { IsInt, Min, Max } from 'class-validator';
 import type { Request } from 'express';
+import { brandFromRequest } from '../../common/brand';
 
 class FundWalletDto {
   @IsInt()
@@ -43,8 +44,8 @@ export class WalletsController {
   }
 
   @Get('virtual-account')
-  getVirtualAccount(@CurrentUser() user: { sub: string }) {
-    return this.wallets.getOrCreateVirtualAccount(user.sub);
+  getVirtualAccount(@CurrentUser() user: { sub: string }, @Req() req: Request) {
+    return this.wallets.getOrCreateVirtualAccount(user.sub, brandFromRequest(req));
   }
 
   @Post('fund/initiate')
@@ -52,8 +53,9 @@ export class WalletsController {
   initiateFunding(
     @CurrentUser() user: { sub: string },
     @Body() dto: FundWalletDto,
+    @Req() req: Request,
   ) {
-    return this.wallets.initiateFunding(user.sub, dto.amountKobo);
+    return this.wallets.initiateFunding(user.sub, dto.amountKobo, brandFromRequest(req));
   }
 
   @Public()

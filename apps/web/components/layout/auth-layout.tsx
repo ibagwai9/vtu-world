@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@/components/ui/logo';
+import { getBrand } from '@/lib/brand-server';
 
 interface AuthLayoutProps {
   children: React.ReactNode;
@@ -12,6 +13,7 @@ interface AuthLayoutProps {
  * lg+:      Two columns — decorative panel left, form right.
  */
 export function AuthLayout({ children }: AuthLayoutProps) {
+  const brand = getBrand();
   return (
     <div className="flex min-h-screen bg-[var(--color-bg)]">
       {/* Left decorative panel — desktop only */}
@@ -40,7 +42,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
       <div className="flex flex-1 flex-col">
         {/* Mobile header */}
         <header className="flex items-center justify-center py-8 lg:hidden">
-          <Link href="/" aria-label="ZenVTU home">
+          <Link href="/" aria-label={`${brand.name} home`}>
             <Logo size="md" />
           </Link>
         </header>
@@ -58,7 +60,7 @@ export function AuthLayout({ children }: AuthLayoutProps) {
         {/* Footer */}
         <footer className="py-6 text-center">
           <p className="text-xs text-[var(--color-muted)]">
-            © {new Date().getFullYear()} ZenVTU. Powered by Elite Edutech Systems.
+            © {new Date().getFullYear()} {brand.name}. Powered by Elite Edutech Systems.
           </p>
         </footer>
       </div>
