@@ -442,6 +442,8 @@ export class AuthService {
     id: string;
     phone: string;
     email: string | null;
+    firstName?: string | null;
+    lastName?: string | null;
     kycTier: string;
     isActive: boolean;
     createdAt: Date;
@@ -452,6 +454,8 @@ export class AuthService {
       id: user.id,
       phone: user.phone,
       email: user.email,
+      firstName: user.firstName ?? null,
+      lastName: user.lastName ?? null,
       kycTier: user.kycTier as UserProfile['kycTier'],
       isActive: user.isActive,
       createdAt: user.createdAt.toISOString(),

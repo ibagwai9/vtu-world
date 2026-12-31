@@ -115,8 +115,8 @@ export function ProfileContent() {
     resolver: zodResolver(schema),
     values: {
       email: user?.email ?? '',
-      firstName: '',
-      lastName: '',
+      firstName: user?.firstName ?? '',
+      lastName: user?.lastName ?? '',
     },
   });
 
@@ -157,7 +157,12 @@ export function ProfileContent() {
           <User className="h-8 w-8" />
         </div>
         <div>
-          <p className="font-semibold text-[var(--color-text)]">{user.phone}</p>
+          <p className="font-semibold text-[var(--color-text)]">
+            {[user.firstName, user.lastName].filter(Boolean).join(' ') || user.phone}
+          </p>
+          {user.firstName || user.lastName ? (
+            <p className="text-[var(--font-size-sm)] text-[var(--color-text-sub)]">{user.phone}</p>
+          ) : null}
           {user.email && (
             <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">{user.email}</p>
           )}

@@ -236,6 +236,8 @@ export interface UserProfile {
   id: string;
   phone: string;
   email: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
   kycTier: KycTier;
   isActive: boolean;
   createdAt: string;

@@ -77,6 +77,8 @@ model User {
   id             String    @id @default(uuid())
   phone          String    @unique
   email          String?   @unique
+  firstName      String?
+  lastName       String?
   passwordHash   String
   pinHash        String?
   kycTier        KycTier   @default(TIER0)

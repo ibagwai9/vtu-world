@@ -1,11 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-
-export class UpdateProfileDto {
-  email?: string;
-  firstName?: string;
-  lastName?: string;
-}
+import type { UpdateProfileDto } from './dto/update-profile.dto';
 
 @Injectable()
 export class UsersService {
@@ -30,6 +25,8 @@ export class UsersService {
       id: user.id,
       phone: user.phone,
       email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
       kycTier: user.kycTier,
       isActive: user.isActive,
       createdAt: user.createdAt.toISOString(),
@@ -39,20 +36,33 @@ export class UsersService {
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...(dto.email !== undefined && { email: dto.email }),
-        // firstName/lastName would be added to schema when profile fields are extended
-      },
-    });
+    let updated;
+    try {
+      updated = await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          ...(dto.email !== undefined && { email: dto.email }),
+          ...(dto.firstName !== undefined && { firstName: dto.firstName.trim() || null }),
+          ...(dto.lastName !== undefined && { lastName: dto.lastName.trim() || null }),
+        },
+        include: { roleAssignments: { include: { role: true } } },
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'P2002') {
+        throw new ConflictException('That email address is already in use');
+      }
+      throw err;
+    }
     return {
       id: updated.id,
       phone: updated.phone,
       email: updated.email,
+      firstName: updated.firstName,
+      lastName: updated.lastName,
       kycTier: updated.kycTier,
       isActive: updated.isActive,
       createdAt: updated.createdAt.toISOString(),
+      roles: updated.roleAssignments.map((ra) => ra.role.name),
       hasPin: Boolean(updated.pinHash),
     };
   }
