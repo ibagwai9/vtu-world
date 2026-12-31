@@ -905,4 +905,72 @@ export class AdminService {
       errors,
     };
   }
+
+  // ── Funding fee report (ZenVTU revenue vs tax collected) ──────────────────
+
+  async getFundingFeeReport(opts: { from?: string; to?: string } = {}) {
+    const parseDate = (value?: string): Date | undefined => {
+      if (!value) return undefined;
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? undefined : date;
+    };
+    const from = parseDate(opts.from);
+    const to = parseDate(opts.to);
+    const where: import('@prisma/client').Prisma.PlatformLedgerEntryWhereInput =
+      from || to
+        ? {
+            createdAt: {
+              ...(from ? { gte: from } : {}),
+              ...(to ? { lte: to } : {}),
+            },
+          }
+        : {};
+
+    const [grouped, recent] = await Promise.all([
+      this.prisma.platformLedgerEntry.groupBy({
+        by: ['category', 'reason'],
+        where,
+        _sum: { amountKobo: true },
+        _count: { _all: true },
+      }),
+      this.prisma.platformLedgerEntry.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+    ]);
+
+    let revenueKobo = 0;
+    let taxKobo = 0;
+    const breakdown = grouped.map((row) => {
+      const amountKobo = Number(row._sum.amountKobo ?? 0);
+      if (row.category === 'TAX') taxKobo += amountKobo;
+      else revenueKobo += amountKobo;
+      return {
+        category: row.category,
+        reason: row.reason,
+        amountKobo,
+        count: row._count._all,
+      };
+    });
+
+    return {
+      from: from?.toISOString() ?? null,
+      to: to?.toISOString() ?? null,
+      revenueKobo,
+      taxKobo,
+      totalFeeKobo: revenueKobo + taxKobo,
+      breakdown,
+      recent: recent.map((entry) => ({
+        id: entry.id,
+        category: entry.category,
+        reason: entry.reason,
+        amountKobo: Number(entry.amountKobo),
+        provider: entry.provider,
+        userId: entry.userId,
+        reference: entry.reference,
+        createdAt: entry.createdAt.toISOString(),
+      })),
+    };
+  }
 }

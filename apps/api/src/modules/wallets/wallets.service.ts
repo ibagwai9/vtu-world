@@ -13,6 +13,11 @@ import type { Prisma, VirtualAccount } from '@prisma/client';
 import { MonnifyService, type MonnifyAccount } from './monnify.service';
 import { PaystackService } from './paystack.service';
 import { ZENVTU_BRAND, type ApiBrand } from '../../common/brand';
+import {
+  computeFundingFee,
+  fundingFeeRuleFromEnv,
+  type FundingFeeRule,
+} from './funding-fee';
 
 @Injectable()
 export class WalletsService {
@@ -24,6 +29,11 @@ export class WalletsService {
     private readonly monnify: MonnifyService,
     private readonly paystack: PaystackService,
   ) {}
+
+  /** Current funding fee rule (naira env vars converted to kobo). */
+  getFundingFeeRule(): FundingFeeRule {
+    return fundingFeeRuleFromEnv();
+  }
 
   async getBalance(userId: string) {
     const wallet = await this.prisma.wallet.findUnique({
@@ -246,13 +256,13 @@ export class WalletsService {
       return;
     }
 
-    await this.creditWallet(
-      virtualAccount.userId,
-      amountKobo,
-      `monnify:${eventKey}`,
-      'wallet_fund',
-      undefined,
-      {
+    await this.settleBankTransferFunding({
+      userId: virtualAccount.userId,
+      principalKobo: amountKobo,
+      walletKey: `monnify:${eventKey}`,
+      provider: 'monnify',
+      reference: eventKey,
+      metadata: {
         provider: 'monnify',
         transactionReference,
         paymentReference,
@@ -260,11 +270,7 @@ export class WalletsService {
         paidOn: this.asString(data.paidOn),
         paymentMethod: this.asString(data.paymentMethod),
       },
-    );
-
-    this.logger.log(
-      `Monnify wallet funding credited: userId=${virtualAccount.userId} amountKobo=${amountKobo} ref=${eventKey}`,
-    );
+    });
   }
 
   private toVirtualAccountDto(account: VirtualAccount): {
@@ -320,6 +326,10 @@ export class WalletsService {
     paymentUrl: string;
     reference: string;
     amountKobo: number;
+    feeKobo: number;
+    serviceFeeKobo: number;
+    transferTaxKobo: number;
+    totalToPayKobo: number;
   }> {
     const paystackKey = process.env.PAYSTACK_SECRET_KEY ?? '';
     if (!paystackKey || paystackKey.startsWith('sk_test_REPLACE')) {
@@ -335,6 +345,8 @@ export class WalletsService {
     if (!user) throw new NotFoundException('User not found');
 
     const reference = `fund_${userId}_${Date.now()}`;
+    // Customer pays principal + fee; the wallet receives the principal only.
+    const fee = computeFundingFee(amountKobo, fundingFeeRuleFromEnv(), 'checkout');
 
     // Paystack Initialize Transaction
     let response: { data: { data: { authorization_url: string; reference: string } } };
@@ -346,10 +358,18 @@ export class WalletsService {
         'https://api.paystack.co/transaction/initialize',
         {
           email: user.email ?? `${user.phone}@${brand.emailDomain}`,
-          amount: amountKobo, // Paystack uses kobo already
+          amount: fee.totalToPayKobo, // Paystack uses kobo already
           reference,
           callback_url: `${brand.url}/wallet`,
-          metadata: { userId, brand: brand.key },
+          metadata: {
+            userId,
+            brand: brand.key,
+            fundingType: 'checkout',
+            principalKobo: fee.principalKobo,
+            feeKobo: fee.feeKobo,
+            serviceFeeKobo: fee.serviceFeeKobo,
+            transferTaxKobo: fee.transferTaxKobo,
+          },
         },
         {
           headers: {
@@ -373,7 +393,11 @@ export class WalletsService {
     return {
       paymentUrl: response.data.data.authorization_url,
       reference,
-      amountKobo,
+      amountKobo: fee.principalKobo,
+      feeKobo: fee.feeKobo,
+      serviceFeeKobo: fee.serviceFeeKobo,
+      transferTaxKobo: fee.transferTaxKobo,
+      totalToPayKobo: fee.totalToPayKobo,
     };
   }
 
@@ -394,7 +418,14 @@ export class WalletsService {
         amount: number;
         status: string;
         channel?: string;
-        metadata?: { userId?: string; receiver_account_number?: string };
+        metadata?: {
+          userId?: string;
+          receiver_account_number?: string;
+          principalKobo?: number;
+          feeKobo?: number;
+          serviceFeeKobo?: number;
+          transferTaxKobo?: number;
+        };
         authorization?: { receiver_bank_account_number?: string };
         dedicated_account?: { account_number?: string };
       };
@@ -406,6 +437,47 @@ export class WalletsService {
     const { reference, amount, metadata, channel, authorization, dedicated_account } = event.data;
     const userId = metadata?.userId;
     if (userId) {
+      // Paystack checkout funding: the customer paid principal + fee.
+      // Credit the principal only after verifying the paid amount covers both.
+      const principal = Number(metadata?.principalKobo);
+      if (Number.isFinite(principal) && principal > 0) {
+        const metaFee = Number(metadata?.feeKobo);
+        const metaService = Number(metadata?.serviceFeeKobo);
+        const metaTax = Number(metadata?.transferTaxKobo);
+        const metaFeeValid =
+          [metaFee, metaService, metaTax].every((v) => Number.isFinite(v) && v >= 0) &&
+          metaFee === metaService + metaTax;
+        const computed = computeFundingFee(principal, fundingFeeRuleFromEnv(), 'checkout');
+        const fee = metaFeeValid
+          ? { feeKobo: metaFee, serviceFeeKobo: metaService, transferTaxKobo: metaTax }
+          : computed;
+        const expectedTotal = principal + fee.feeKobo;
+
+        if (amount < expectedTotal) {
+          this.logger.error(
+            `Paystack checkout amount too low: reference=${reference} paid=${amount} expected=${expectedTotal}`,
+          );
+          throw new UnprocessableEntityException(
+            'Paid amount does not cover the funding amount and fee',
+          );
+        }
+
+        await this.creditWallet(userId, principal, reference, 'wallet_fund');
+        await this.recordFundingFee({
+          idempotencyBase: reference,
+          provider: 'paystack',
+          userId,
+          reference,
+          serviceFeeKobo: fee.serviceFeeKobo,
+          transferTaxKobo: fee.transferTaxKobo,
+        });
+        this.logger.log(
+          `Paystack checkout funding credited: userId=${userId} principal=${principal} fee=${fee.feeKobo} ref=${reference}`,
+        );
+        return;
+      }
+
+      // Legacy payment started before the fee rule: the amount is the principal.
       await this.creditWallet(userId, amount, reference, 'wallet_fund');
       return;
     }
@@ -429,17 +501,130 @@ export class WalletsService {
       return;
     }
 
-    await this.creditWallet(
-      virtualAccount.userId,
-      amount,
-      `paystack:${reference}`,
-      'wallet_fund',
-      undefined,
-      { provider: 'paystack', reference, channel, accountNumber },
+    await this.settleBankTransferFunding({
+      userId: virtualAccount.userId,
+      principalKobo: amount,
+      walletKey: `paystack:${reference}`,
+      provider: 'paystack_dva',
+      reference,
+      metadata: { provider: 'paystack', reference, channel, accountNumber },
+    });
+  }
+
+  /**
+   * Bank transfer to a dedicated account: the sender sends the principal only,
+   * so the funding fee is deducted from the wallet credit. The wallet can
+   * never be credited a negative amount. The fee split is recorded in the
+   * platform fee ledger (revenue + tax) and the net principal is credited to
+   * the wallet in one ledger entry.
+   */
+  private async settleBankTransferFunding(params: {
+    userId: string;
+    principalKobo: number;
+    walletKey: string;
+    provider: 'paystack_dva' | 'monnify';
+    reference: string;
+    metadata: Record<string, unknown>;
+  }): Promise<void> {
+    const breakdown = computeFundingFee(
+      params.principalKobo,
+      fundingFeeRuleFromEnv(),
+      'bank_transfer',
     );
+
+    if (breakdown.walletCreditKobo > 0) {
+      await this.creditWallet(
+        params.userId,
+        breakdown.walletCreditKobo,
+        params.walletKey,
+        'wallet_fund',
+        undefined,
+        {
+          ...params.metadata,
+          fundingType: 'bank_transfer',
+          principalKobo: breakdown.principalKobo,
+          feeKobo: breakdown.feeKobo,
+          serviceFeeKobo: breakdown.serviceFeeKobo,
+          transferTaxKobo: breakdown.transferTaxKobo,
+        } as Prisma.InputJsonValue,
+      );
+    }
+
+    await this.recordFundingFee({
+      idempotencyBase: params.walletKey,
+      provider: params.provider,
+      userId: params.userId,
+      reference: params.reference,
+      serviceFeeKobo: breakdown.serviceFeeKobo,
+      transferTaxKobo: breakdown.transferTaxKobo,
+    });
+
     this.logger.log(
-      `Paystack virtual account funding credited: userId=${virtualAccount.userId} amountKobo=${amount} ref=${reference}`,
+      `Bank transfer funding settled: userId=${params.userId} provider=${params.provider} ` +
+        `principal=${breakdown.principalKobo} fee=${breakdown.feeKobo} credited=${breakdown.walletCreditKobo} ref=${params.reference}`,
     );
+  }
+
+  /**
+   * Record the funding fee in the platform ledger: the ZenVTU revenue part and
+   * the tax part as separate entries. Idempotent on the unique idempotencyKey
+   * so a repeated webhook cannot record the fee twice.
+   */
+  private async recordFundingFee(params: {
+    idempotencyBase: string;
+    provider: string;
+    userId: string;
+    reference: string;
+    serviceFeeKobo: number;
+    transferTaxKobo: number;
+  }): Promise<void> {
+    const rows: Array<{
+      category: string;
+      reason: string;
+      amountKobo: bigint;
+      provider: string;
+      userId: string;
+      reference: string;
+      idempotencyKey: string;
+      metadata: Prisma.InputJsonValue;
+    }> = [];
+
+    if (params.serviceFeeKobo > 0) {
+      rows.push({
+        category: 'REVENUE',
+        reason: 'funding_service_fee',
+        amountKobo: BigInt(params.serviceFeeKobo),
+        provider: params.provider,
+        userId: params.userId,
+        reference: params.reference,
+        idempotencyKey: `${params.idempotencyBase}:revenue`,
+        metadata: { idempotencyBase: params.idempotencyBase } as Prisma.InputJsonValue,
+      });
+    }
+    if (params.transferTaxKobo > 0) {
+      rows.push({
+        category: 'TAX',
+        reason: 'funding_transfer_tax',
+        amountKobo: BigInt(params.transferTaxKobo),
+        provider: params.provider,
+        userId: params.userId,
+        reference: params.reference,
+        idempotencyKey: `${params.idempotencyBase}:tax`,
+        metadata: { idempotencyBase: params.idempotencyBase } as Prisma.InputJsonValue,
+      });
+    }
+    if (rows.length === 0) return;
+
+    try {
+      await this.prisma.platformLedgerEntry.createMany({
+        data: rows,
+        skipDuplicates: true,
+      });
+    } catch (err) {
+      this.logger.error(
+        `FUNDING FEE LEDGER FAILED reference=${params.reference}: ${err instanceof Error ? err.message : 'Unknown'}`,
+      );
+    }
   }
 
   /**
@@ -455,6 +640,11 @@ export class WalletsService {
     transactionId?: string,
     metadata?: Prisma.InputJsonValue,
   ): Promise<void> {
+    if (amountKobo <= 0) {
+      this.logger.warn(`Skipped non-positive wallet credit: key=${idempotencyKey} amount=${amountKobo}`);
+      return;
+    }
+
     // Idempotency check
     const existing = await this.prisma.ledgerEntry.findUnique({
       where: { idempotencyKey },

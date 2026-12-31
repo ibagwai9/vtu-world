@@ -43,6 +43,11 @@ export class WalletsController {
     return this.wallets.getBalance(user.sub);
   }
 
+  @Get('funding-fee')
+  getFundingFeeRule() {
+    return this.wallets.getFundingFeeRule();
+  }
+
   @Get('virtual-account')
   getVirtualAccount(@CurrentUser() user: { sub: string }, @Req() req: Request) {
     return this.wallets.getOrCreateVirtualAccount(user.sub, brandFromRequest(req));

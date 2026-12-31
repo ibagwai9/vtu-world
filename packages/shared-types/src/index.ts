@@ -272,10 +272,27 @@ export interface FundWalletInitiateDto {
   amountKobo: number;
 }
 
+export interface FundingFeeRule {
+  /** Total fee in kobo below the threshold (all revenue). */
+  flatKobo: number;
+  /** Total fee in kobo at or above the threshold. */
+  highKobo: number;
+  /** Tax part in kobo inside the high fee (collected, not revenue). */
+  taxPartKobo: number;
+  /** Principal in kobo at or above which the high fee applies. */
+  taxThresholdKobo: number;
+}
+
 export interface FundWalletInitiateResponse {
   paymentUrl: string;
   reference: string;
+  /** Principal amount that will be credited to the wallet. */
   amountKobo: number;
+  feeKobo: number;
+  serviceFeeKobo: number;
+  transferTaxKobo: number;
+  /** Amount charged at checkout (principal + fee). */
+  totalToPayKobo: number;
 }
 
 export interface VirtualAccountBank {

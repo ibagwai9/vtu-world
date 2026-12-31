@@ -14,6 +14,7 @@ import type {
   FundWalletInitiateDto,
   FundWalletInitiateResponse,
   VirtualAccountDto,
+  FundingFeeRule,
 } from '@vtu/shared-types';
 
 // ── Query keys ────────────────────────────────────────────────────────────────
@@ -22,7 +23,28 @@ export const walletKeys = {
   all: ['wallet'] as const,
   balance: () => [...walletKeys.all, 'balance'] as const,
   virtualAccount: () => [...walletKeys.all, 'virtual-account'] as const,
+  fundingFee: () => [...walletKeys.all, 'funding-fee'] as const,
 };
+
+// ── useFundingFeeRule ─────────────────────────────────────────────────────────
+
+/** Fetch the configured wallet funding fee rule (amounts in kobo). */
+export function useFundingFeeRule(enabled = true) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+
+  return useQuery<FundingFeeRule, Error>({
+    queryKey: walletKeys.fundingFee(),
+    queryFn: async () => {
+      const res = await apiClient.get<FundingFeeRule>('/wallet/funding-fee');
+      if (res.error || !res.data) {
+        throw new Error(res.error?.message ?? 'Failed to load funding fee');
+      }
+      return res.data;
+    },
+    enabled: isAuthenticated && enabled,
+    staleTime: 5 * 60_000,
+  });
+}
 
 // ── useWallet ─────────────────────────────────────────────────────────────────
 

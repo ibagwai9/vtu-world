@@ -623,6 +623,18 @@ export class AdminController {
     return this.admin.listTransactions({ cursor, limit: Number(limit), userId, status, from, to });
   }
 
+  // ── Funding Fee Report ──────────────────────────────────────────────────────
+
+  @Get('reports/funding-fees')
+  @ApiOperation({
+    summary: 'Wallet funding fee totals: ZenVTU revenue and tax collected (platform ledger)',
+  })
+  @ApiQuery({ name: 'from', required: false, description: 'ISO date string' })
+  @ApiQuery({ name: 'to', required: false, description: 'ISO date string' })
+  getFundingFeeReport(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.admin.getFundingFeeReport({ from, to });
+  }
+
   // ── Audit Logs ──────────────────────────────────────────────────────────────
 
   @Get('audit-logs')

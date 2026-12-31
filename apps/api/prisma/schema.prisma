@@ -270,6 +270,27 @@ model LedgerEntry {
   @@map("ledger_entries")
 }
 
+// Platform fee ledger — funding fees split into ZenVTU revenue and tax
+// collected. Separate from user wallet ledger entries, which only track the
+// money credited to or debited from a user's wallet balance.
+model PlatformLedgerEntry {
+  id             String   @id @default(uuid())
+  category       String // 'REVENUE' | 'TAX'
+  reason         String // 'funding_service_fee' | 'funding_transfer_tax'
+  amountKobo     BigInt
+  provider       String // 'paystack' | 'paystack_dva' | 'monnify'
+  userId         String?
+  reference      String // funding payment reference
+  idempotencyKey String   @unique // prevents a repeated webhook recording fees twice
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([category, createdAt])
+  @@index([reason, createdAt])
+  @@index([reference])
+  @@map("platform_ledger_entries")
+}
+
 model VirtualAccount {
   id                   String   @id @default(uuid())
   userId               String   @unique

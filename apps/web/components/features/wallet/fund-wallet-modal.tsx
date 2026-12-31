@@ -20,7 +20,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/components/ui/toast';
-import { useFundWallet, useVirtualAccount, walletKeys } from '@/lib/hooks/use-wallet';
+import { useFundWallet, useFundingFeeRule, useVirtualAccount, walletKeys } from '@/lib/hooks/use-wallet';
+import { computeFundingFeePreview } from '@/lib/funding-fee';
+import { formatNaira } from '@/lib/utils';
 import { safeUuid } from '@/lib/uuid';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -35,6 +37,20 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
   const [amountNaira, setAmountNaira] = React.useState('');
   const fundMutation = useFundWallet();
+  const { data: feeRule } = useFundingFeeRule(open);
+
+  const principalKobo = React.useMemo(() => {
+    const naira = Number(amountNaira);
+    return Number.isFinite(naira) && naira > 0 ? Math.round(naira * 100) : 0;
+  }, [amountNaira]);
+  const checkoutFee = React.useMemo(
+    () => (feeRule && principalKobo > 0 ? computeFundingFeePreview(principalKobo, feeRule, 'checkout') : null),
+    [feeRule, principalKobo],
+  );
+  const transferFee = React.useMemo(
+    () => (feeRule && principalKobo > 0 ? computeFundingFeePreview(principalKobo, feeRule, 'bank_transfer') : null),
+    [feeRule, principalKobo],
+  );
 
   const {
     data: virtualAccount,
@@ -140,6 +156,40 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
               onChange={(event) => setAmountNaira(event.target.value)}
             />
 
+            {checkoutFee && (
+              <div
+                className="flex flex-col gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3"
+                aria-label="Funding fee breakdown"
+              >
+                <div className="flex justify-between gap-3 text-[var(--font-size-sm)]">
+                  <span className="text-[var(--color-muted)]">Amount to wallet</span>
+                  <span className="font-medium text-[var(--color-text)]">
+                    {formatNaira(checkoutFee.principalKobo)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3 text-[var(--font-size-sm)]">
+                  <span className="text-[var(--color-muted)]">Service fee</span>
+                  <span className="font-medium text-[var(--color-text)]">
+                    {formatNaira(checkoutFee.serviceFeeKobo)}
+                  </span>
+                </div>
+                {checkoutFee.transferTaxKobo > 0 && (
+                  <div className="flex justify-between gap-3 text-[var(--font-size-sm)]">
+                    <span className="text-[var(--color-muted)]">Transfer tax (stamp duty)</span>
+                    <span className="font-medium text-[var(--color-text)]">
+                      {formatNaira(checkoutFee.transferTaxKobo)}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-3 border-t border-[var(--color-border)] pt-1.5 text-[var(--font-size-sm)]">
+                  <span className="font-semibold text-[var(--color-text)]">Total to pay</span>
+                  <span className="font-bold text-[var(--color-text)]">
+                    {formatNaira(checkoutFee.totalToPayKobo)}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <Button
               type="button"
               size="lg"
@@ -147,7 +197,9 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
               loading={fundMutation.isPending}
               onClick={() => void payWithPaystack()}
             >
-              Continue to payment
+              {checkoutFee
+                ? `Continue to payment — ${formatNaira(checkoutFee.totalToPayKobo)}`
+                : 'Continue to payment'}
             </Button>
           </div>
 
@@ -252,6 +304,48 @@ export function FundWalletModal({ open, onClose }: FundWalletModalProps) {
                       </div>
                     );
                   })}
+                </div>
+
+                <div className="flex flex-col gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
+                  <p className="text-[var(--font-size-sm)] font-medium text-[var(--color-text)]">
+                    Transfer fee
+                  </p>
+                  {transferFee ? (
+                    <>
+                      <div className="flex justify-between gap-3 text-[var(--font-size-sm)]">
+                        <span className="text-[var(--color-muted)]">You send</span>
+                        <span className="font-medium text-[var(--color-text)]">
+                          {formatNaira(transferFee.principalKobo)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-3 text-[var(--font-size-sm)]">
+                        <span className="text-[var(--color-muted)]">Service fee (deducted)</span>
+                        <span className="font-medium text-[var(--color-text)]">
+                          -{formatNaira(transferFee.serviceFeeKobo)}
+                        </span>
+                      </div>
+                      {transferFee.transferTaxKobo > 0 && (
+                        <div className="flex justify-between gap-3 text-[var(--font-size-sm)]">
+                          <span className="text-[var(--color-muted)]">Transfer tax (deducted)</span>
+                          <span className="font-medium text-[var(--color-text)]">
+                            -{formatNaira(transferFee.transferTaxKobo)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-3 border-t border-[var(--color-border)] pt-1.5 text-[var(--font-size-sm)]">
+                        <span className="font-semibold text-[var(--color-text)]">Wallet gets</span>
+                        <span className="font-bold text-[var(--color-text)]">
+                          {formatNaira(transferFee.walletCreditKobo)}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+                      {feeRule
+                        ? `A fee of ${formatNaira(feeRule.flatKobo)} applies to every transfer. From ${formatNaira(feeRule.taxThresholdKobo)} the fee is ${formatNaira(feeRule.highKobo)} (includes ${formatNaira(feeRule.taxPartKobo)} transfer tax). The fee is taken from the amount you send. Enter an amount above to see your exact credit.`
+                        : 'A service fee applies to every transfer and is taken from the amount you send.'}
+                    </p>
+                  )}
                 </div>
 
                 <p className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
