@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 import { formatNaira, cn } from '@/lib/utils';
-import type { TransactionSummary, TransactionStatus } from '@vtu/shared-types';
+import type { TransactionSummary, TransactionStatus, PaginatedDto } from '@vtu/shared-types';
 
 // ── Status badge ──────────────────────────────────────────────────────────────
 
@@ -34,9 +34,9 @@ function useAdminTransactions(search: string, serviceType: string) {
       if (search) params.set('search', search);
       if (serviceType) params.set('serviceType', serviceType);
       params.set('limit', '50');
-      const res = await apiClient.get<TransactionSummary[]>(`/admin/transactions?${params.toString()}`);
+      const res = await apiClient.get<PaginatedDto<TransactionSummary>>(`/admin/transactions?${params.toString()}`);
       if (res.error || !res.data) throw new Error(res.error?.message ?? 'Failed to load transactions');
-      return res.data;
+      return Array.isArray(res.data) ? res.data : res.data.items;
     },
     staleTime: 30_000,
   });

@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/toast';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import type { AdminUserDto } from '@vtu/shared-types';
+import type { AdminUserDto, PaginatedDto } from '@vtu/shared-types';
 
 // ── Hooks ─────────────────────────────────────────────────────────────────────
 
@@ -27,9 +27,9 @@ function useAdminUsers(search: string) {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
       params.set('limit', '50');
-      const res = await apiClient.get<AdminUserDto[]>(`/admin/users?${params.toString()}`);
+      const res = await apiClient.get<PaginatedDto<AdminUserDto>>(`/admin/users?${params.toString()}`);
       if (res.error || !res.data) throw new Error(res.error?.message ?? 'Failed to load users');
-      return res.data;
+      return Array.isArray(res.data) ? res.data : res.data.items;
     },
     staleTime: 30_000,
   });
@@ -39,7 +39,7 @@ function useSuspendUser() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ userId, reason }: { userId: string; reason: string }) => {
-      const res = await apiClient.post<null>(`/admin/users/${userId}/suspend`, { reason });
+      const res = await apiClient.patch<null>(`/admin/users/${userId}/status`, { action: 'suspend', reason });
       if (res.error) throw new Error(res.error.message);
     },
     onSuccess() {
@@ -52,7 +52,7 @@ function useUnsuspendUser() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (userId: string) => {
-      const res = await apiClient.post<null>(`/admin/users/${userId}/unsuspend`, {});
+      const res = await apiClient.patch<null>(`/admin/users/${userId}/status`, { action: 'activate' });
       if (res.error) throw new Error(res.error.message);
     },
     onSuccess() {

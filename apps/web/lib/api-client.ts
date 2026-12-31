@@ -190,7 +190,7 @@ async function silentRefresh(): Promise<string | null> {
  * On 401, refreshes once and retries. If still 401, clears auth.
  */
 async function request<T>(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   options?: RequestOptions,
@@ -270,6 +270,10 @@ export const apiClient = {
 
   patch<T>(path: string, body: unknown, options?: RequestOptions): Promise<ApiResponse<T>> {
     return request<T>('PATCH', path, body, options);
+  },
+
+  put<T>(path: string, body: unknown, options?: RequestOptions): Promise<ApiResponse<T>> {
+    return request<T>('PUT', path, body, options);
   },
 
   del<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>> {

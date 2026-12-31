@@ -11,7 +11,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Input } from '@/components/ui/input';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
-import type { AuditLogDto } from '@vtu/shared-types';
+import type { AuditLogDto, PaginatedDto } from '@vtu/shared-types';
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
 
@@ -20,11 +20,11 @@ function useAuditLogs(search: string) {
     queryKey: ['admin', 'audit-logs', search],
     queryFn: async () => {
       const params = new URLSearchParams();
-      if (search) params.set('search', search);
+      if (search) params.set('action', search);
       params.set('limit', '50');
-      const res = await apiClient.get<AuditLogDto[]>(`/admin/audit-logs?${params.toString()}`);
+      const res = await apiClient.get<PaginatedDto<AuditLogDto>>(`/admin/audit-logs?${params.toString()}`);
       if (res.error || !res.data) throw new Error(res.error?.message ?? 'Failed to load audit logs');
-      return res.data;
+      return Array.isArray(res.data) ? res.data : res.data.items;
     },
     staleTime: 30_000,
   });

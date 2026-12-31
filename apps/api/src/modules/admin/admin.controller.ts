@@ -610,6 +610,8 @@ export class AdminController {
   @ApiQuery({ name: 'limit', required: false, example: 20 })
   @ApiQuery({ name: 'userId', required: false })
   @ApiQuery({ name: 'status', required: false, description: 'e.g. COMPLETED, PROVIDER_FAILED' })
+  @ApiQuery({ name: 'serviceType', required: false, description: 'e.g. DATA, AIRTIME' })
+  @ApiQuery({ name: 'search', required: false, description: 'Filter by recipient, ID, or provider reference' })
   @ApiQuery({ name: 'from', required: false, description: 'ISO date string' })
   @ApiQuery({ name: 'to', required: false, description: 'ISO date string' })
   listTransactions(
@@ -617,10 +619,46 @@ export class AdminController {
     @Query('limit') limit = 20,
     @Query('userId') userId?: string,
     @Query('status') status?: string,
+    @Query('serviceType') serviceType?: string,
+    @Query('search') search?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
   ) {
-    return this.admin.listTransactions({ cursor, limit: Number(limit), userId, status, from, to });
+    return this.admin.listTransactions({
+      cursor, limit: Number(limit), userId, status, serviceType, search, from, to,
+    });
+  }
+
+  // ── Overview dashboard ──────────────────────────────────────────────────────
+
+  @Get('overview')
+  @ApiOperation({ summary: 'Admin dashboard overview — users, transactions, wallets, fees' })
+  getOverview() {
+    return this.admin.getOverview();
+  }
+
+  // ── Roles & permissions ─────────────────────────────────────────────────────
+
+  @Get('roles')
+  @ApiOperation({ summary: 'List roles with their permissions and assigned user counts' })
+  listRoles() {
+    return this.admin.listRoles();
+  }
+
+  // ── Themes ──────────────────────────────────────────────────────────────────
+
+  @Get('themes')
+  @ApiOperation({ summary: 'List configured themes and their versions' })
+  listThemes() {
+    return this.admin.listThemes();
+  }
+
+  // ── System Config (read-only) ───────────────────────────────────────────────
+
+  @Get('system-config')
+  @ApiOperation({ summary: 'Read current non-secret platform configuration' })
+  getSystemConfig() {
+    return this.admin.getSystemConfig();
   }
 
   // ── Funding Fee Report ──────────────────────────────────────────────────────

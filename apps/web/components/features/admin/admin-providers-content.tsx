@@ -108,7 +108,7 @@ function useUpsertAction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ providerId, data }: { providerId: string; data: UpsertProviderActionDto }) =>
-      apiClient.patch<ProviderActionDto>(`/admin/providers/${providerId}/actions`, data),
+      apiClient.put<ProviderActionDto>(`/admin/providers/${providerId}/actions`, data),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['admin', 'providers'] }); },
   });
 }
@@ -126,7 +126,7 @@ function useSetServiceConfig() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: SetServiceConfigDto) =>
-      apiClient.patch<ServiceConfigDto>('/admin/service-configs', data),
+      apiClient.put<ServiceConfigDto>('/admin/service-configs', data),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['admin', 'service-configs'] }); },
   });
 }

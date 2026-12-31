@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProviderRouterService } from '../providers/provider-router.service';
+import { fundingFeeRuleFromEnv } from '../wallets/funding-fee';
 
 // ── All action types a provider can support ───────────────────────────────────
 export const PROVIDER_ACTION_TYPES = [
@@ -685,16 +686,29 @@ export class AdminService {
     limit?: number;
     userId?: string;
     status?: string;
+    serviceType?: string;
+    search?: string;
     from?: string;
     to?: string;
   }) {
     const limit = Math.min(opts.limit ?? 20, 100);
+    const search = opts.search?.trim();
     const items = await this.prisma.transaction.findMany({
       take: limit + 1,
       ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
       where: {
         ...(opts.userId ? { userId: opts.userId } : {}),
         ...(opts.status ? { status: opts.status.toUpperCase() as 'COMPLETED' } : {}),
+        ...(opts.serviceType ? { serviceType: opts.serviceType.toUpperCase() as 'DATA' } : {}),
+        ...(search
+          ? {
+              OR: [
+                { recipient: { contains: search, mode: 'insensitive' as const } },
+                { id: { contains: search, mode: 'insensitive' as const } },
+                { providerReference: { contains: search, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
         ...(opts.from || opts.to
           ? {
               createdAt: {
@@ -740,6 +754,192 @@ export class AdminService {
     return {
       items: page.map((l) => ({ ...l, createdAt: l.createdAt.toISOString() })),
       nextCursor: hasMore ? (page[page.length - 1]?.id ?? null) : null,
+    };
+  }
+
+  // ── Overview dashboard ────────────────────────────────────────────────────
+
+  async getOverview() {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    const [
+      totalUsers,
+      activeUsers,
+      suspendedUsers,
+      newUsers7d,
+      totalTransactions,
+      completedTransactions,
+      failedTransactions,
+      todayTransactions,
+      completedVolume,
+      todayCompletedVolume,
+      walletTotal,
+      fundingRevenue,
+      fundingTax,
+      totalProviders,
+      activeProviders,
+      recent,
+    ] = await Promise.all([
+      this.prisma.user.count(),
+      this.prisma.user.count({ where: { isActive: true, isSuspended: false } }),
+      this.prisma.user.count({ where: { isSuspended: true } }),
+      this.prisma.user.count({ where: { createdAt: { gte: sevenDaysAgo } } }),
+      this.prisma.transaction.count(),
+      this.prisma.transaction.count({ where: { status: 'COMPLETED' } }),
+      this.prisma.transaction.count({
+        where: { status: { in: ['PROVIDER_FAILED', 'REFUNDED'] } },
+      }),
+      this.prisma.transaction.count({ where: { createdAt: { gte: startOfToday } } }),
+      this.prisma.transaction.aggregate({
+        where: { status: 'COMPLETED' },
+        _sum: { amountKobo: true },
+      }),
+      this.prisma.transaction.aggregate({
+        where: { status: 'COMPLETED', createdAt: { gte: startOfToday } },
+        _sum: { amountKobo: true },
+      }),
+      this.prisma.wallet.aggregate({ _sum: { balanceKobo: true } }),
+      this.prisma.platformLedgerEntry.aggregate({
+        where: { category: 'REVENUE' },
+        _sum: { amountKobo: true },
+      }),
+      this.prisma.platformLedgerEntry.aggregate({
+        where: { category: 'TAX' },
+        _sum: { amountKobo: true },
+      }),
+      this.prisma.provider.count(),
+      this.prisma.provider.count({ where: { isActive: true } }),
+      this.prisma.transaction.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        select: {
+          id: true, serviceType: true, amountKobo: true, status: true,
+          recipient: true, userId: true, createdAt: true,
+        },
+      }),
+    ]);
+
+    const revenueKobo = Number(fundingRevenue._sum.amountKobo ?? 0);
+    const taxKobo = Number(fundingTax._sum.amountKobo ?? 0);
+
+    return {
+      users: {
+        total: totalUsers,
+        active: activeUsers,
+        suspended: suspendedUsers,
+        newLast7Days: newUsers7d,
+      },
+      transactions: {
+        total: totalTransactions,
+        completed: completedTransactions,
+        failed: failedTransactions,
+        volumeKobo: Number(completedVolume._sum.amountKobo ?? 0),
+        todayCount: todayTransactions,
+        todayVolumeKobo: Number(todayCompletedVolume._sum.amountKobo ?? 0),
+      },
+      wallets: {
+        totalBalanceKobo: Number(walletTotal._sum.balanceKobo ?? 0),
+      },
+      fundingFees: {
+        revenueKobo,
+        taxKobo,
+        totalKobo: revenueKobo + taxKobo,
+      },
+      providers: {
+        total: totalProviders,
+        active: activeProviders,
+      },
+      recentTransactions: recent.map((t) => ({
+        ...t,
+        amountKobo: Number(t.amountKobo),
+        createdAt: t.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  // ── Roles & permissions ───────────────────────────────────────────────────
+
+  async listRoles() {
+    const roles = await this.prisma.role.findMany({
+      include: {
+        permissions: { include: { permission: { select: { key: true } } } },
+        _count: { select: { userRoles: true } },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    return roles.map((role) => ({
+      id: role.id,
+      name: role.name,
+      description: role.description,
+      permissions: role.permissions.map((p) => p.permission.key).sort(),
+      userCount: role._count.userRoles,
+      createdAt: role.createdAt.toISOString(),
+    }));
+  }
+
+  // ── Themes (read-only listing) ────────────────────────────────────────────
+
+  async listThemes() {
+    const themes = await this.prisma.theme.findMany({
+      include: {
+        versions: {
+          orderBy: { createdAt: 'desc' },
+          select: { id: true, isDraft: true, activatedAt: true, createdAt: true, tokens: true },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return themes.map((theme) => ({
+      id: theme.id,
+      name: theme.name,
+      description: theme.description,
+      isActive: theme.isActive,
+      createdAt: theme.createdAt.toISOString(),
+      updatedAt: theme.updatedAt.toISOString(),
+      versions: theme.versions.map((v) => ({
+        id: v.id,
+        isDraft: v.isDraft,
+        activatedAt: v.activatedAt?.toISOString() ?? null,
+        createdAt: v.createdAt.toISOString(),
+        tokens: (v.tokens ?? {}) as Record<string, string>,
+      })),
+    }));
+  }
+
+  // ── System config (read-only, non-secret) ─────────────────────────────────
+
+  getSystemConfig() {
+    const env = process.env;
+    const num = (key: string, fallback: number): number => {
+      const value = Number(env[key]);
+      return Number.isFinite(value) && value > 0 ? value : fallback;
+    };
+
+    return {
+      environment: env.NODE_ENV ?? 'development',
+      appUrl: env.APP_URL ?? null,
+      maintenanceMode: env.MAINTENANCE_MODE === 'true',
+      fundingFee: fundingFeeRuleFromEnv(env),
+      otp: {
+        expiresInMinutes: num('OTP_EXPIRES_IN_MINUTES', 5),
+        maxAttempts: num('OTP_MAX_ATTEMPTS', 3),
+      },
+      pin: {
+        maxAttempts: num('PIN_MAX_ATTEMPTS', 5),
+        lockoutMinutes: num('PIN_LOCKOUT_MINUTES', 15),
+      },
+      rateLimit: {
+        authMax: num('RATE_LIMIT_AUTH_MAX', 10),
+        authTtlSec: num('RATE_LIMIT_AUTH_TTL_SEC', 60),
+        globalMax: num('RATE_LIMIT_GLOBAL_MAX', 120),
+        globalTtlSec: num('RATE_LIMIT_GLOBAL_TTL_SEC', 60),
+      },
+      smsProvider: env.SMS_PROVIDER ?? null,
+      reconciliationCron: env.RECONCILIATION_CRON ?? null,
     };
   }
 

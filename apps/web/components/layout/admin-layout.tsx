@@ -12,6 +12,9 @@ import {
   Settings,
   LayoutDashboard,
   ArrowLeftRight,
+  Wallet,
+  Package,
+  Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { TopBar } from './top-bar';
@@ -21,7 +24,10 @@ const ADMIN_NAV = [
   { label: 'Overview',      href: '/admin/analytics',         icon: BarChart3 },
   { label: 'Users',         href: '/admin/users',             icon: Users },
   { label: 'Transactions',  href: '/admin/transactions',      icon: ArrowLeftRight },
+  { label: 'Funding & Fees', href: '/admin/funding-fees',     icon: Wallet },
+  { label: 'Data Plans',    href: '/admin/products',          icon: Package },
   { label: 'Providers',     href: '/admin/providers',         icon: Plug },
+  { label: 'DISCOs',        href: '/admin/discos',            icon: Zap },
   { label: 'Theme Manager', href: '/admin/theme-manager',     icon: Palette },
   { label: 'Roles & Perms', href: '/admin/roles-permissions', icon: ShieldCheck },
   { label: 'Audit Logs',    href: '/admin/audit-logs',        icon: ScrollText },

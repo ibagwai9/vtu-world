@@ -635,6 +635,116 @@ export interface UpdateProductDto {
   metadata?: Record<string, unknown> | null;
 }
 
+// ── Admin: paginated + dashboard DTOs ─────────────────────────────────────────
+
+export interface PaginatedDto<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+export interface AdminOverviewDto {
+  users: {
+    total: number;
+    active: number;
+    suspended: number;
+    newLast7Days: number;
+  };
+  transactions: {
+    total: number;
+    completed: number;
+    failed: number;
+    volumeKobo: number;
+    todayCount: number;
+    todayVolumeKobo: number;
+  };
+  wallets: {
+    totalBalanceKobo: number;
+  };
+  fundingFees: {
+    revenueKobo: number;
+    taxKobo: number;
+    totalKobo: number;
+  };
+  providers: {
+    total: number;
+    active: number;
+  };
+  recentTransactions: TransactionSummary[];
+}
+
+export interface AdminRoleDto {
+  id: string;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  userCount: number;
+  createdAt: string;
+}
+
+export interface AdminThemeVersionDto {
+  id: string;
+  isDraft: boolean;
+  activatedAt: string | null;
+  createdAt: string;
+  tokens: Record<string, string>;
+}
+
+export interface AdminThemeDto {
+  id: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  versions: AdminThemeVersionDto[];
+}
+
+export interface FundingFeeReportDto {
+  from: string | null;
+  to: string | null;
+  revenueKobo: number;
+  taxKobo: number;
+  totalFeeKobo: number;
+  breakdown: Array<{
+    category: string;
+    reason: string;
+    amountKobo: number;
+    count: number;
+  }>;
+  recent: Array<{
+    id: string;
+    category: string;
+    reason: string;
+    amountKobo: number;
+    provider: string;
+    userId: string | null;
+    reference: string;
+    createdAt: string;
+  }>;
+}
+
+export interface SystemConfigDto {
+  environment: string;
+  appUrl: string | null;
+  maintenanceMode: boolean;
+  fundingFee: {
+    flatKobo: number;
+    highKobo: number;
+    taxPartKobo: number;
+    taxThresholdKobo: number;
+  };
+  otp: { expiresInMinutes: number; maxAttempts: number };
+  pin: { maxAttempts: number; lockoutMinutes: number };
+  rateLimit: {
+    authMax: number;
+    authTtlSec: number;
+    globalMax: number;
+    globalTtlSec: number;
+  };
+  smsProvider: string | null;
+  reconciliationCron: string | null;
+}
+
 // ── Utility ───────────────────────────────────────────────────────────────────
 
 export function formatNaira(amountKobo: number): string {
