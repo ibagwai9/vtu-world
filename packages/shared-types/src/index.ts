@@ -263,8 +263,11 @@ export interface LedgerEntryDto {
   amountKobo: number;
   direction: LedgerDirection;
   reason: string;
-  balanceAfterKobo: number;
+  /** null for fee lines deducted from a bank transfer (not a wallet balance). */
+  balanceAfterKobo: number | null;
   transactionId: string | null;
+  /** Set on funding fee lines: REVENUE (service fee) or TAX (transfer tax). */
+  feeCategory?: 'REVENUE' | 'TAX';
   createdAt: string;
 }
 

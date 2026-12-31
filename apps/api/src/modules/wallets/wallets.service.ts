@@ -468,6 +468,7 @@ export class WalletsService {
           provider: 'paystack',
           userId,
           reference,
+          fundingChannel: 'checkout',
           serviceFeeKobo: fee.serviceFeeKobo,
           transferTaxKobo: fee.transferTaxKobo,
         });
@@ -555,6 +556,7 @@ export class WalletsService {
       provider: params.provider,
       userId: params.userId,
       reference: params.reference,
+      fundingChannel: 'bank_transfer',
       serviceFeeKobo: breakdown.serviceFeeKobo,
       transferTaxKobo: breakdown.transferTaxKobo,
     });
@@ -575,9 +577,14 @@ export class WalletsService {
     provider: string;
     userId: string;
     reference: string;
+    fundingChannel: 'checkout' | 'bank_transfer';
     serviceFeeKobo: number;
     transferTaxKobo: number;
   }): Promise<void> {
+    const feeMetadata = {
+      idempotencyBase: params.idempotencyBase,
+      fundingChannel: params.fundingChannel,
+    } as Prisma.InputJsonValue;
     const rows: Array<{
       category: string;
       reason: string;
@@ -598,7 +605,7 @@ export class WalletsService {
         userId: params.userId,
         reference: params.reference,
         idempotencyKey: `${params.idempotencyBase}:revenue`,
-        metadata: { idempotencyBase: params.idempotencyBase } as Prisma.InputJsonValue,
+        metadata: feeMetadata,
       });
     }
     if (params.transferTaxKobo > 0) {
@@ -610,7 +617,7 @@ export class WalletsService {
         userId: params.userId,
         reference: params.reference,
         idempotencyKey: `${params.idempotencyBase}:tax`,
-        metadata: { idempotencyBase: params.idempotencyBase } as Prisma.InputJsonValue,
+        metadata: feeMetadata,
       });
     }
     if (rows.length === 0) return;

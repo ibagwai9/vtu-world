@@ -8,39 +8,116 @@ export class LedgerService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Wallet history for a user.
+   *
+   * Returns the wallet ledger entries plus the fee lines that were deducted
+   * from bank-transfer fundings (funding service fee + transfer tax). Those
+   * fee rows live in the platform ledger so they never change the wallet
+   * balance, but users must see what was deducted from each funding.
+   */
   async getEntries(userId: string, cursor?: string, limit = 20) {
     const wallet = await this.prisma.wallet.findUnique({ where: { userId } });
     if (!wallet) return { items: [], nextCursor: null };
 
-    const entries = await this.prisma.ledgerEntry.findMany({
-      where: { walletId: wallet.id },
-      take: limit + 1,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        amountKobo: true,
-        direction: true,
-        reason: true,
-        balanceAfterKobo: true,
-        referenceTransactionId: true,
-        createdAt: true,
-      },
-    });
+    const safeLimit = Math.min(Math.max(1, Math.trunc(limit) || 20), 100);
 
-    const hasMore = entries.length > limit;
-    const items = hasMore ? entries.slice(0, limit) : entries;
-    const nextCursor = hasMore ? (items[items.length - 1]?.id ?? null) : null;
+    // Cursor is the id of the last item returned (wallet entry id or 'fee:<id>').
+    let cursorDate: Date | undefined;
+    if (cursor) {
+      if (cursor.startsWith('fee:')) {
+        const fee = await this.prisma.platformLedgerEntry.findUnique({
+          where: { id: cursor.slice(4) },
+          select: { createdAt: true },
+        });
+        cursorDate = fee?.createdAt;
+      } else {
+        const entry = await this.prisma.ledgerEntry.findUnique({
+          where: { id: cursor },
+          select: { createdAt: true },
+        });
+        cursorDate = entry?.createdAt;
+      }
+      if (!cursorDate) return { items: [], nextCursor: null };
+    }
 
-    return {
-      items: items.map((e) => ({
+    const before = cursorDate ? { lt: cursorDate } : undefined;
+
+    const [entries, feeEntries] = await Promise.all([
+      this.prisma.ledgerEntry.findMany({
+        where: { walletId: wallet.id, ...(before ? { createdAt: before } : {}) },
+        take: safeLimit + 1,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          amountKobo: true,
+          direction: true,
+          reason: true,
+          balanceAfterKobo: true,
+          referenceTransactionId: true,
+          createdAt: true,
+        },
+      }),
+      // Only bank-transfer fees were deducted from the wallet credit.
+      // Checkout fees were paid on top of the principal, so they are not
+      // deducted from the wallet balance.
+      this.prisma.platformLedgerEntry.findMany({
+        where: {
+          userId,
+          category: { in: ['REVENUE', 'TAX'] },
+          metadata: { path: ['fundingChannel'], equals: 'bank_transfer' },
+          ...(before ? { createdAt: before } : {}),
+        },
+        take: safeLimit + 1,
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, category: true, amountKobo: true, createdAt: true },
+      }),
+    ]);
+
+    type HistoryItem = {
+      id: string;
+      amountKobo: number;
+      direction: 'CREDIT' | 'DEBIT';
+      reason: string;
+      balanceAfterKobo: number | null;
+      transactionId: string | null;
+      feeCategory?: 'REVENUE' | 'TAX';
+      createdAt: Date;
+      sortKey: string;
+    };
+
+    const merged: HistoryItem[] = [
+      ...entries.map((e) => ({
         id: e.id,
         amountKobo: Number(e.amountKobo),
         direction: e.direction,
         reason: e.reason,
-        balanceAfterKobo: Number(e.balanceAfterKobo),
+        balanceAfterKobo: Number(e.balanceAfterKobo) as number | null,
         transactionId: e.referenceTransactionId,
-        createdAt: e.createdAt.toISOString(),
+        createdAt: e.createdAt,
+        sortKey: `${e.createdAt.getTime()}|${e.id}`,
+      })),
+      ...feeEntries.map((f) => ({
+        id: `fee:${f.id}`,
+        amountKobo: Number(f.amountKobo),
+        direction: 'DEBIT' as const,
+        reason: f.category === 'TAX' ? 'funding_transfer_tax' : 'funding_service_fee',
+        balanceAfterKobo: null,
+        transactionId: null,
+        feeCategory: f.category as 'REVENUE' | 'TAX',
+        createdAt: f.createdAt,
+        sortKey: `${f.createdAt.getTime()}|fee:${f.id}`,
+      })),
+    ].sort((a, b) => (a.sortKey < b.sortKey ? 1 : a.sortKey > b.sortKey ? -1 : 0));
+
+    const hasMore = merged.length > safeLimit;
+    const page = hasMore ? merged.slice(0, safeLimit) : merged;
+    const nextCursor = hasMore ? (page[page.length - 1]?.id ?? null) : null;
+
+    return {
+      items: page.map(({ sortKey: _sortKey, createdAt, ...rest }) => ({
+        ...rest,
+        createdAt: createdAt.toISOString(),
       })),
       nextCursor,
     };

@@ -26,11 +26,13 @@ function useLedger() {
   return useQuery<LedgerEntryDto[], Error>({
     queryKey: ['wallet', 'ledger'],
     queryFn: async () => {
-      const res = await apiClient.get<LedgerEntryDto[]>('/wallet/ledger?limit=30');
+      const res = await apiClient.get<{ items: LedgerEntryDto[]; nextCursor: string | null }>(
+        '/wallet/ledger?limit=30',
+      );
       if (res.error || !res.data) {
         throw new Error(res.error?.message ?? 'Failed to load ledger');
       }
-      return res.data;
+      return res.data.items ?? [];
     },
     enabled: isAuthenticated,
     staleTime: 30_000,
@@ -62,11 +64,21 @@ function DirectionBadge({ direction }: { direction: LedgerDirection }) {
 
 // ── Ledger row ────────────────────────────────────────────────────────────────
 
+const REASON_LABELS: Record<string, string> = {
+  funding_service_fee: 'Funding service fee',
+  funding_transfer_tax: 'Transfer tax (stamp duty)',
+};
+
 function LedgerRow({ entry }: { entry: LedgerEntryDto }) {
   const isCredit = entry.direction === 'CREDIT';
-  const label = entry.reason
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  const isFee = entry.feeCategory !== undefined;
+  const label =
+    REASON_LABELS[entry.reason] ??
+    entry.reason.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  const dateText = new Date(entry.createdAt).toLocaleString('en-NG', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
 
   return (
     <div className="flex items-center gap-3 py-3.5 border-b border-[var(--color-border)] last:border-0">
@@ -77,10 +89,7 @@ function LedgerRow({ entry }: { entry: LedgerEntryDto }) {
           {label}
         </span>
         <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
-          {new Date(entry.createdAt).toLocaleString('en-NG', {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          })}
+          {isFee ? `Deducted from bank transfer · ${dateText}` : dateText}
         </span>
       </div>
 
@@ -93,9 +102,11 @@ function LedgerRow({ entry }: { entry: LedgerEntryDto }) {
         >
           {isCredit ? '+' : '-'}{formatNaira(entry.amountKobo)}
         </span>
-        <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
-          Bal: {formatNaira(entry.balanceAfterKobo)}
-        </span>
+        {entry.balanceAfterKobo !== null && (
+          <span className="text-[var(--font-size-xs)] text-[var(--color-muted)]">
+            Bal: {formatNaira(entry.balanceAfterKobo)}
+          </span>
+        )}
       </div>
     </div>
   );
