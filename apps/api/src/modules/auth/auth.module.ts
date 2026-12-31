@@ -7,6 +7,7 @@ import { AuthService } from './auth.service';
 import { OtpService } from './otp.service';
 import { TokenService } from './token.service';
 import { JwtStrategy } from './jwt.strategy';
+import { EmailService } from '../../common/email.service';
 
 @Module({
   imports: [
@@ -23,7 +24,7 @@ import { JwtStrategy } from './jwt.strategy';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, OtpService, TokenService, JwtStrategy],
-  exports: [AuthService, TokenService, JwtModule],
+  providers: [AuthService, OtpService, TokenService, JwtStrategy, EmailService],
+  exports: [AuthService, TokenService, OtpService, EmailService, JwtModule],
 })
 export class AuthModule {}

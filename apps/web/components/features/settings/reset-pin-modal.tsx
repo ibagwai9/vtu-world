@@ -36,6 +36,8 @@ export function ResetPinModal({ open, onClose }: ResetPinModalProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const phone = useAuthStore((s) => s.user?.phone ?? '');
+  const email = useAuthStore((s) => s.user?.email ?? '');
+  const [channel, setChannel] = React.useState<'sms' | 'email'>('sms');
   const [step, setStep] = React.useState<Step>('request');
   const [code, setCode] = React.useState('');
   const [pin, setPin] = React.useState('');
@@ -47,6 +49,7 @@ export function ResetPinModal({ open, onClose }: ResetPinModalProps) {
   React.useEffect(() => {
     if (open) {
       setStep('request');
+      setChannel('sms');
       setCode('');
       setPin('');
       setConfirmPin('');
@@ -56,16 +59,27 @@ export function ResetPinModal({ open, onClose }: ResetPinModalProps) {
     }
   }, [open]);
 
+  const target = channel === 'email' ? email : phone;
+
   const requestMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiClient.post<{ message: string }>('/auth/pin/reset/request', {});
+    mutationFn: async (selected: 'sms' | 'email') => {
+      const res = await apiClient.post<{ message: string }>('/auth/pin/reset/request', {
+        channel: selected,
+      });
       if (res.error) throw new Error(res.error.message);
       return res.data;
     },
-    onSuccess() {
+    onSuccess(_data, selected) {
       setFormError(null);
       setStep('otp');
-      toast({ title: 'Code sent', description: `Check the SMS sent to ${phone}.`, variant: 'success' });
+      toast({
+        title: 'Code sent',
+        description:
+          selected === 'email'
+            ? `Check the email sent to ${email}.`
+            : `Check the SMS sent to ${phone}.`,
+        variant: 'success',
+      });
     },
     onError(err) {
       setFormError(err instanceof Error ? err.message : 'Could not send code');
@@ -141,8 +155,8 @@ export function ResetPinModal({ open, onClose }: ResetPinModalProps) {
         <DialogHeader>
           <DialogTitle>Forgot PIN?</DialogTitle>
           <DialogDescription>
-            {step === 'request' && `We will send a 6-digit code to ${phone || 'your phone number'}.`}
-            {step === 'otp' && `Enter the 6-digit code sent to ${phone}.`}
+            {step === 'request' && `We will send a 6-digit code to ${target || 'your phone number'}.`}
+            {step === 'otp' && `Enter the 6-digit code sent to ${target}.`}
             {step === 'pin' && 'Enter your new 4-digit PIN.'}
           </DialogDescription>
         </DialogHeader>
@@ -153,15 +167,48 @@ export function ResetPinModal({ open, onClose }: ResetPinModalProps) {
               <div className="flex items-center gap-2 min-w-0 rounded-[var(--radius-sm)] bg-[var(--color-surface-2)] p-3">
                 <KeyRound className="h-4 w-4 shrink-0 text-[var(--color-primary)]" aria-hidden="true" />
                 <p className="text-[var(--font-size-sm)] text-[var(--color-muted)]">
-                  For your safety, the code goes only to the phone number on your account.
+                  For your safety, the code goes only to the phone number or verified email on your account.
                 </p>
               </div>
+              {email && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[var(--font-size-sm)] font-medium text-[var(--color-text-sub)]">
+                    Send the code to
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setChannel('sms')}
+                      className={`rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[var(--font-size-xs)] transition-colors ${
+                        channel === 'sms'
+                          ? 'border-[var(--color-primary)] text-[var(--color-text)]'
+                          : 'border-[var(--color-border)] text-[var(--color-muted)]'
+                      }`}
+                    >
+                      <span className="block font-semibold">SMS</span>
+                      <span className="block truncate">{phone}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChannel('email')}
+                      className={`rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[var(--font-size-xs)] transition-colors ${
+                        channel === 'email'
+                          ? 'border-[var(--color-primary)] text-[var(--color-text)]'
+                          : 'border-[var(--color-border)] text-[var(--color-muted)]'
+                      }`}
+                    >
+                      <span className="block font-semibold">Email</span>
+                      <span className="block truncate">{email}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
               <Button
                 type="button"
                 size="lg"
                 className="w-full"
                 loading={requestMutation.isPending}
-                onClick={() => requestMutation.mutate()}
+                onClick={() => requestMutation.mutate(channel)}
               >
                 Send code
               </Button>
@@ -194,7 +241,7 @@ export function ResetPinModal({ open, onClose }: ResetPinModalProps) {
                 type="button"
                 className="text-[var(--font-size-sm)] font-medium text-[var(--color-primary)] hover:underline self-center"
                 disabled={requestMutation.isPending}
-                onClick={() => requestMutation.mutate()}
+                onClick={() => requestMutation.mutate(channel)}
               >
                 Resend code
               </button>

@@ -1,4 +1,4 @@
-import { IsString, Length, Matches } from 'class-validator';
+import { IsString, Length, Matches, IsOptional, IsIn } from 'class-validator';
 
 export class SetPinDto {
   @IsString()
@@ -24,6 +24,12 @@ export class VerifyPinDto {
   @Length(4, 4, { message: 'PIN must be exactly 4 digits' })
   @Matches(/^\d{4}$/, { message: 'PIN must be numeric' })
   pin!: string;
+}
+
+export class RequestPinResetDto {
+  @IsOptional()
+  @IsIn(['sms', 'email'], { message: 'Channel must be sms or email' })
+  channel?: 'sms' | 'email';
 }
 
 export class VerifyPinResetDto {

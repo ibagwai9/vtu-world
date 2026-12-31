@@ -24,7 +24,9 @@ export function OtpForm() {
   const searchParams = useSearchParams();
   const { toast } = useToast();
 
-  const phone = searchParams.get('phone') ?? '';
+  const identifier = searchParams.get('phone') ?? '';
+  const isEmail = identifier.includes('@');
+  const target = isEmail ? { email: identifier } : { phone: identifier };
   const purpose = (searchParams.get('purpose') as 'register' | 'login' | 'reset_password') ?? 'register';
 
   const verifyMutation = useVerifyOtp();
@@ -80,7 +82,7 @@ export function OtpForm() {
 
   async function handleSubmit(code: string) {
     try {
-      const result = await verifyMutation.mutateAsync({ phone, code, purpose });
+      const result = await verifyMutation.mutateAsync({ ...target, code, purpose });
 
       if (purpose === 'reset_password') {
         const resetToken = 'resetToken' in result ? result.resetToken : undefined;
@@ -89,7 +91,7 @@ export function OtpForm() {
         }
         // Pass the short-lived reset token to the reset page via session storage
         sessionStorage.setItem('zenvtu_reset_token', resetToken);
-        router.push(`/reset-password?phone=${encodeURIComponent(phone)}`);
+        router.push(`/reset-password?phone=${encodeURIComponent(identifier)}`);
       } else {
         router.replace('/dashboard');
       }
@@ -107,7 +109,7 @@ export function OtpForm() {
 
   async function handleResend() {
     try {
-      await requestMutation.mutateAsync({ phone, purpose });
+      await requestMutation.mutateAsync({ ...target, purpose });
       setResendSeconds(60);
       toast({ title: 'Code resent', variant: 'success' });
     } catch (err) {
@@ -126,7 +128,7 @@ export function OtpForm() {
     <div className="flex flex-col gap-6">
       {/* Phone display */}
       <p className="text-center text-[var(--font-size-sm)] text-[var(--color-muted)]">
-        Code sent to <span className="font-semibold text-[var(--color-text)]">{phone}</span>
+        Code sent to <span className="font-semibold text-[var(--color-text)]">{identifier}</span>
       </p>
 
       {/* OTP digit inputs */}

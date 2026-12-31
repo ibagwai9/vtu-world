@@ -170,19 +170,22 @@ export interface RegisterDto {
 }
 
 export interface LoginDto {
-  phone: string;
+  phone?: string;
+  email?: string;
   password: string;
   deviceId: string;
   deviceName?: string;
 }
 
 export interface OtpRequestDto {
-  phone: string;
+  phone?: string;
+  email?: string;
   purpose: 'register' | 'login' | 'reset_password';
 }
 
 export interface OtpVerifyDto {
-  phone: string;
+  phone?: string;
+  email?: string;
   code: string;
   purpose: 'register' | 'login' | 'reset_password';
 }
@@ -199,7 +202,8 @@ export type OtpVerifyResponse =
   | { message: string; resetToken?: string };
 
 export interface ResetPasswordDto {
-  phone: string;
+  phone?: string;
+  email?: string;
   resetToken: string;
   password: string;
 }
@@ -236,6 +240,7 @@ export interface UserProfile {
   id: string;
   phone: string;
   email: string | null;
+  pendingEmail?: string | null;
   firstName?: string | null;
   lastName?: string | null;
   kycTier: KycTier;

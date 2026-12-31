@@ -10,7 +10,6 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
-import { OtpService } from './otp.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto, RefreshTokenDto } from './dto/login.dto';
 import { OtpRequestDto, OtpVerifyDto } from './dto/otp.dto';
@@ -20,6 +19,7 @@ import {
   VerifyPinDto,
   VerifyPinResetDto,
   ResetPinDto,
+  RequestPinResetDto,
 } from './dto/pin.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Public } from '../../common/decorators/public.decorator';
@@ -31,10 +31,7 @@ import { brandFromRequest } from '../../common/brand';
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(
-    private readonly auth: AuthService,
-    private readonly otp: OtpService,
-  ) {}
+  constructor(private readonly auth: AuthService) {}
 
   @Public()
   @Post('register')
@@ -55,7 +52,7 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Login with phone + password' })
+  @ApiOperation({ summary: 'Login with phone or email + password' })
   login(@Body() dto: LoginDto, @Req() req: Request) {
     return this.auth.login(dto, req.ip);
   }
@@ -64,9 +61,9 @@ export class AuthController {
   @Post('otp/request')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Request an OTP code' })
+  @ApiOperation({ summary: 'Request an OTP code by phone or email' })
   requestOtp(@Body() dto: OtpRequestDto, @Req() req: Request) {
-    return this.otp.generateAndSend(dto.phone, dto.purpose, brandFromRequest(req));
+    return this.auth.requestOtp(dto, brandFromRequest(req));
   }
 
   @Public()
@@ -141,9 +138,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Send a PIN reset OTP to the signed-in user\'s phone' })
-  requestPinReset(@CurrentUser() user: { sub: string }, @Req() req: Request) {
-    return this.auth.requestPinReset(user.sub, brandFromRequest(req));
+  @ApiOperation({ summary: 'Send a PIN reset OTP to the signed-in user\'s phone or email' })
+  requestPinReset(
+    @CurrentUser() user: { sub: string },
+    @Body() dto: RequestPinResetDto,
+    @Req() req: Request,
+  ) {
+    return this.auth.requestPinReset(user.sub, brandFromRequest(req), dto);
   }
 
   @UseGuards(JwtAuthGuard)

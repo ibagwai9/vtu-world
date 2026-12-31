@@ -65,7 +65,7 @@ export function ResetPasswordForm() {
     }
     try {
       await resetMutation.mutateAsync({
-        phone,
+        ...(phone.includes('@') ? { email: phone } : { phone }),
         resetToken,
         password: values.password,
       });

@@ -24,11 +24,17 @@ import { safeUuid } from '@/lib/uuid';
 
 // ── Validation schema ─────────────────────────────────────────────────────────
 
+const PHONE_REGEX = /^(\+234|0)[789][01]\d{8}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const schema = z.object({
-  phone: z
+  identifier: z
     .string()
-    .min(1, 'Phone number is required')
-    .regex(/^(\+234|0)[789][01]\d{8}$/, 'Enter a valid Nigerian phone number'),
+    .min(1, 'Phone number or email is required')
+    .refine(
+      (v) => PHONE_REGEX.test(v.trim()) || EMAIL_REGEX.test(v.trim()),
+      'Enter a valid Nigerian phone number or email address',
+    ),
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 
@@ -48,13 +54,15 @@ export function LoginForm() {
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { phone: '', password: '' },
+    defaultValues: { identifier: '', password: '' },
   });
 
   async function onSubmit(values: FormValues) {
+    const identifier = values.identifier.trim();
+    const isEmail = identifier.includes('@');
     try {
       await loginMutation.mutateAsync({
-        phone: values.phone,
+        ...(isEmail ? { email: identifier } : { phone: identifier }),
         password: values.password,
         deviceId: getOrCreateDeviceId(),
       });
@@ -75,14 +83,14 @@ export function LoginForm() {
       noValidate
     >
       <Input
-        label="Phone number"
-        type="tel"
-        inputMode="tel"
-        autoComplete="tel"
-        placeholder="0801 234 5678"
+        label="Phone number or email"
+        type="text"
+        inputMode="email"
+        autoComplete="username"
+        placeholder="0801 234 5678 or you@example.com"
         startAdornment={<Phone className="h-4 w-4" aria-hidden="true" />}
-        error={errors.phone?.message}
-        {...register('phone')}
+        error={errors.identifier?.message}
+        {...register('identifier')}
       />
 
       <Input

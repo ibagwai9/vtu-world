@@ -13,9 +13,16 @@ import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'crypto';
 import type { RegisterDto } from './dto/register.dto';
-import type { OtpVerifyDto } from './dto/otp.dto';
+import type { OtpRequestDto, OtpVerifyDto } from './dto/otp.dto';
 import type { LoginDto, RefreshTokenDto } from './dto/login.dto';
-import type { SetPinDto, ChangePinDto, VerifyPinDto, VerifyPinResetDto, ResetPinDto } from './dto/pin.dto';
+import type {
+  SetPinDto,
+  ChangePinDto,
+  VerifyPinDto,
+  VerifyPinResetDto,
+  ResetPinDto,
+  RequestPinResetDto,
+} from './dto/pin.dto';
 import type { ResetPasswordDto } from './dto/reset-password.dto';
 import type { UserProfile } from '@vtu/shared-types';
 import { ZENVTU_BRAND, type ApiBrand } from '../../common/brand';
@@ -113,21 +120,58 @@ export class AuthService {
     return { message: 'Account created. Please verify your phone number.' };
   }
 
+  /** Resolve the login / OTP identifier from phone or email. */
+  private identifierFrom(dto: { phone?: string; email?: string }): {
+    kind: 'phone' | 'email';
+    value: string;
+  } {
+    const email = dto.email?.trim().toLowerCase();
+    const phone = dto.phone?.trim();
+    if (email) return { kind: 'email', value: email };
+    if (phone) return { kind: 'phone', value: phone };
+    throw new BadRequestException('Enter your phone number or email address');
+  }
+
+  /** Request an OTP by SMS (phone) or email, using the same flow. */
+  async requestOtp(
+    dto: OtpRequestDto,
+    brand: ApiBrand = ZENVTU_BRAND,
+  ): Promise<{ message: string }> {
+    const identifier = this.identifierFrom(dto);
+    if (identifier.kind === 'email') {
+      await this.otp.generateAndSendEmail(identifier.value, dto.purpose, brand);
+      return { message: 'Verification code sent to your email.' };
+    }
+    await this.otp.generateAndSend(identifier.value, dto.purpose, brand);
+    return { message: 'Verification code sent to your phone.' };
+  }
+
   async verifyOtp(
     dto: OtpVerifyDto,
     deviceId?: string,
     deviceName?: string,
     ipAddress?: string,
   ): Promise<(IssuedTokens & { user: UserProfile }) | { message: string; resetToken?: string }> {
-    await this.otp.verify(dto.phone, dto.code, dto.purpose);
+    const identifier = this.identifierFrom(dto);
+    await this.otp.verify(identifier.value, dto.code, dto.purpose);
 
     if (dto.purpose === 'reset_password') {
-      const user = await this.prisma.user.findUnique({
-        where: { phone: dto.phone },
-        select: { id: true, phone: true, isSuspended: true },
-      });
+      const user =
+        identifier.kind === 'email'
+          ? await this.prisma.user.findFirst({
+              where: { email: { equals: identifier.value, mode: 'insensitive' } },
+              select: { id: true, phone: true, isSuspended: true },
+            })
+          : await this.prisma.user.findUnique({
+              where: { phone: identifier.value },
+              select: { id: true, phone: true, isSuspended: true },
+            });
       if (!user) {
-        throw new BadRequestException('No account found for this phone number');
+        throw new BadRequestException(
+          identifier.kind === 'email'
+            ? 'No account found for this email address'
+            : 'No account found for this phone number',
+        );
       }
       if (user.isSuspended) {
         throw new ForbiddenException(
@@ -144,12 +188,22 @@ export class AuthService {
       };
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { phone: dto.phone },
-      include: { roleAssignments: { include: { role: true } } },
-    });
+    const user =
+      identifier.kind === 'email'
+        ? await this.prisma.user.findFirst({
+            where: { email: { equals: identifier.value, mode: 'insensitive' } },
+            include: { roleAssignments: { include: { role: true } } },
+          })
+        : await this.prisma.user.findUnique({
+            where: { phone: identifier.value },
+            include: { roleAssignments: { include: { role: true } } },
+          });
     if (!user) {
-      throw new UnauthorizedException('Invalid phone number or password');
+      throw new UnauthorizedException(
+        identifier.kind === 'email'
+          ? 'Invalid email or password'
+          : 'Invalid phone number or password',
+      );
     }
     if (user.isSuspended) {
       throw new ForbiddenException(
@@ -158,7 +212,7 @@ export class AuthService {
     }
 
     const verifiedUser =
-      dto.purpose === 'register' && !user.phoneVerified
+      identifier.kind === 'phone' && dto.purpose === 'register' && !user.phoneVerified
         ? await this.prisma.user.update({
             where: { id: user.id },
             data: { phoneVerified: true, phoneVerifiedAt: new Date() },
@@ -182,15 +236,27 @@ export class AuthService {
     dto: LoginDto,
     ipAddress?: string,
   ): Promise<IssuedTokens & { user: UserProfile }> {
-    const user = await this.prisma.user.findUnique({
-      where: { phone: dto.phone },
-      include: { roleAssignments: { include: { role: true } } },
-    });
+    const identifier = this.identifierFrom(dto);
+    const invalidMessage =
+      identifier.kind === 'email'
+        ? 'Invalid email or password'
+        : 'Invalid phone number or password';
+
+    const user =
+      identifier.kind === 'email'
+        ? await this.prisma.user.findFirst({
+            where: { email: { equals: identifier.value, mode: 'insensitive' } },
+            include: { roleAssignments: { include: { role: true } } },
+          })
+        : await this.prisma.user.findUnique({
+            where: { phone: identifier.value },
+            include: { roleAssignments: { include: { role: true } } },
+          });
 
     if (!user) {
       // Constant-time response to prevent user enumeration
       await argon2.hash('dummy_password');
-      throw new UnauthorizedException('Invalid phone number or password');
+      throw new UnauthorizedException(invalidMessage);
     }
 
     if (user.isSuspended) {
@@ -199,7 +265,7 @@ export class AuthService {
 
     const passwordValid = await argon2.verify(user.passwordHash, dto.password);
     if (!passwordValid) {
-      throw new UnauthorizedException('Invalid phone number or password');
+      throw new UnauthorizedException(invalidMessage);
     }
 
     // Update last login
@@ -222,6 +288,7 @@ export class AuthService {
   }
 
   async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
+    const identifier = this.identifierFrom(dto);
     let payload: { sub?: string; phone?: string; purpose?: string };
     try {
       payload = this.jwt.verify(dto.resetToken, { secret: this.resetTokenSecret() });
@@ -231,7 +298,7 @@ export class AuthService {
       );
     }
 
-    if (payload.purpose !== 'password_reset' || payload.phone !== dto.phone || !payload.sub) {
+    if (payload.purpose !== 'password_reset' || !payload.sub) {
       throw new BadRequestException(
         'Reset link is invalid or expired. Please request a new code.',
       );
@@ -239,9 +306,14 @@ export class AuthService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, phone: true, isSuspended: true },
+      select: { id: true, phone: true, email: true, isSuspended: true },
     });
-    if (!user || user.phone !== dto.phone) {
+    const identifierMatches =
+      !!user &&
+      (identifier.kind === 'email'
+        ? Boolean(user.email) && user.email!.toLowerCase() === identifier.value
+        : user.phone === identifier.value);
+    if (!user || payload.phone !== user.phone || !identifierMatches) {
       throw new BadRequestException(
         'Reset link is invalid or expired. Please request a new code.',
       );
@@ -274,38 +346,49 @@ export class AuthService {
     return `${base}:pin_reset`;
   }
 
-  /** Send a reset-PIN OTP to the signed-in user's own phone number. */
+  /** Send a reset-PIN OTP to the signed-in user's own phone number or email. */
   async requestPinReset(
     userId: string,
     brand: ApiBrand = ZENVTU_BRAND,
+    dto: RequestPinResetDto = {},
   ): Promise<{ message: string }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { phone: true, isSuspended: true },
+      select: { phone: true, email: true, isSuspended: true },
     });
     if (!user) throw new BadRequestException('Account not found');
     if (user.isSuspended) {
       throw new ForbiddenException('Your account has been suspended. Please contact support.');
     }
+    if (dto.channel === 'email') {
+      if (!user.email) {
+        throw new BadRequestException(
+          'No email address on your account. Add and verify an email first.',
+        );
+      }
+      await this.otp.generateAndSendEmail(user.email, 'reset_pin', brand);
+      return { message: 'Verification code sent to your email.' };
+    }
     await this.otp.generateAndSend(user.phone, 'reset_pin', brand);
     return { message: 'Verification code sent to your phone.' };
   }
 
-  /** Verify the OTP and issue a short-lived token for setting a new PIN. */
+  /** Verify the OTP (sent to phone or email) and issue a short-lived token for setting a new PIN. */
   async verifyPinReset(
     userId: string,
     dto: VerifyPinResetDto,
   ): Promise<{ pinResetToken: string }> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { phone: true, isSuspended: true },
+      select: { phone: true, email: true, isSuspended: true },
     });
     if (!user) throw new BadRequestException('Account not found');
     if (user.isSuspended) {
       throw new ForbiddenException('Your account has been suspended. Please contact support.');
     }
 
-    await this.otp.verify(user.phone, dto.code, 'reset_pin');
+    const identifiers = user.email ? [user.phone, user.email] : [user.phone];
+    await this.otp.verifyAny(identifiers, dto.code, 'reset_pin');
 
     const pinResetToken = this.jwt.sign(
       { sub: userId, phone: user.phone, purpose: 'pin_reset', jti: randomUUID() },
@@ -442,6 +525,7 @@ export class AuthService {
     id: string;
     phone: string;
     email: string | null;
+    pendingEmail?: string | null;
     firstName?: string | null;
     lastName?: string | null;
     kycTier: string;
@@ -454,6 +538,7 @@ export class AuthService {
       id: user.id,
       phone: user.phone,
       email: user.email,
+      pendingEmail: user.pendingEmail ?? null,
       firstName: user.firstName ?? null,
       lastName: user.lastName ?? null,
       kycTier: user.kycTier as UserProfile['kycTier'],

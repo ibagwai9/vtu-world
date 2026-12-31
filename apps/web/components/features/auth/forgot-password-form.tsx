@@ -20,11 +20,17 @@ import { useRequestOtp } from '@/lib/hooks/use-auth';
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 
+const PHONE_REGEX = /^(\+234|0)[789][01]\d{8}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const schema = z.object({
-  phone: z
+  identifier: z
     .string()
-    .min(1, 'Phone number is required')
-    .regex(/^(\+234|0)[789][01]\d{8}$/, 'Enter a valid Nigerian phone number'),
+    .min(1, 'Phone number or email is required')
+    .refine(
+      (v) => PHONE_REGEX.test(v.trim()) || EMAIL_REGEX.test(v.trim()),
+      'Enter a valid Nigerian phone number or email address',
+    ),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -42,18 +48,22 @@ export function ForgotPasswordForm() {
     formState: { errors },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { phone: '' },
+    defaultValues: { identifier: '' },
   });
 
   async function onSubmit(values: FormValues) {
+    const identifier = values.identifier.trim();
+    const target = identifier.includes('@')
+      ? { email: identifier }
+      : { phone: identifier };
     try {
       await requestOtpMutation.mutateAsync({
-        phone: values.phone,
+        ...target,
         purpose: 'reset_password',
       });
       // Send to OTP page for verification
       router.push(
-        `/otp?phone=${encodeURIComponent(values.phone)}&purpose=reset_password`
+        `/otp?phone=${encodeURIComponent(identifier)}&purpose=reset_password`
       );
     } catch (err) {
       toast({
@@ -71,15 +81,15 @@ export function ForgotPasswordForm() {
       noValidate
     >
       <Input
-        label="Phone number"
-        type="tel"
-        inputMode="tel"
-        autoComplete="tel"
-        placeholder="0801 234 5678"
-        helperText="We'll send a 6-digit reset code to this number"
+        label="Phone number or email"
+        type="text"
+        inputMode="email"
+        autoComplete="username"
+        placeholder="0801 234 5678 or you@example.com"
+        helperText="We'll send a 6-digit reset code to this phone or email"
         startAdornment={<Phone className="h-4 w-4" aria-hidden="true" />}
-        error={errors.phone?.message}
-        {...register('phone')}
+        error={errors.identifier?.message}
+        {...register('identifier')}
       />
 
       <Button

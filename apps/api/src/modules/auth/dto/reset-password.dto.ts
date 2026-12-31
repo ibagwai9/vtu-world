@@ -1,11 +1,17 @@
-import { IsString, Matches, MinLength, MaxLength } from 'class-validator';
+import { IsString, Matches, MinLength, MaxLength, IsOptional, IsEmail } from 'class-validator';
 
 const NIGERIAN_PHONE = /^(\+?234|0)[789][01]\d{8}$/;
 
 export class ResetPasswordDto {
+  @IsOptional()
   @IsString()
   @Matches(NIGERIAN_PHONE, { message: 'Enter a valid Nigerian phone number' })
-  phone!: string;
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsEmail({}, { message: 'Enter a valid email address' })
+  email?: string;
 
   @IsString()
   resetToken!: string;
