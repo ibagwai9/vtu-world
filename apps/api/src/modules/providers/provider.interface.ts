@@ -124,6 +124,13 @@ export interface ProviderAdapter {
   purchase(payload: PurchasePayload, idempotencyKey: string): Promise<ProviderPurchaseResult>;
 
   /**
+   * Check the current status of a purchase by the idempotency key (request-id)
+   * that was sent to the provider. Read-only: never re-charges.
+   * Optional — adapters without a status endpoint are reconciled by timeout.
+   */
+  requery?(reference: string): Promise<ProviderPurchaseResult>;
+
+  /**
    * Normalize an inbound provider webhook payload.
    * Each adapter knows its own webhook shape.
    */

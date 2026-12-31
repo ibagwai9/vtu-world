@@ -1,11 +1,9 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Job } from 'bullmq';
 import { Logger } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
-import { WalletsService } from '../modules/wallets/wallets.service';
 import { ProviderRouterService } from '../modules/providers/provider-router.service';
-import { NotificationsService } from '../modules/notifications/notifications.service';
+import { TransactionSettlementService } from '../modules/purchases/transaction-settlement.service';
 import type { ServiceType } from '../modules/providers/provider.interface';
 
 interface PurchaseJobData {
@@ -31,25 +29,34 @@ export class PurchaseProcessor extends WorkerHost {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly wallets: WalletsService,
     private readonly providerRouter: ProviderRouterService,
-    private readonly notifications: NotificationsService,
-    private readonly events: EventEmitter2,
+    private readonly settlement: TransactionSettlementService,
   ) {
     super();
   }
 
   async process(job: Job<PurchaseJobData>): Promise<void> {
-    const { transactionId, userId, dto, idempotencyKey } = job.data;
+    const { transactionId, dto, idempotencyKey } = job.data;
     this.logger.log(`Processing purchase job: transactionId=${transactionId}`);
 
-    // Move to PROVIDER_PENDING
-    await this.appendEvent(transactionId, 'WALLET_DEBITED', 'PROVIDER_PENDING', 'system');
-    await this.prisma.transaction.update({
-      where: { id: transactionId },
+    // Move to PROVIDER_PENDING (only from WALLET_DEBITED — a retried job must
+    // not overwrite a transaction that is already final or reconciling).
+    const moved = await this.prisma.transaction.updateMany({
+      where: { id: transactionId, status: 'WALLET_DEBITED' },
       data: { status: 'PROVIDER_PENDING' },
     });
-    this.events.emit('transaction.status.updated', { userId, transactionId, status: 'PROVIDER_PENDING' });
+    if (moved.count === 0) {
+      this.logger.warn(`Purchase job skipped (already processed): transactionId=${transactionId}`);
+      return;
+    }
+    await this.prisma.transactionEvent.create({
+      data: {
+        transactionId,
+        fromStatus: 'WALLET_DEBITED',
+        toStatus: 'PROVIDER_PENDING',
+        triggeredBy: 'system',
+      },
+    });
 
     try {
       const adapter = await this.providerRouter.getAdapter(
@@ -76,108 +83,39 @@ export class PurchaseProcessor extends WorkerHost {
       ]);
 
       if (result.status === 'success') {
-        // Success path
-        await this.prisma.$transaction([
-          this.prisma.transactionEvent.create({
-            data: { transactionId, fromStatus: 'PROVIDER_PENDING', toStatus: 'PROVIDER_SUCCESS', triggeredBy: 'system' },
-          }),
-          this.prisma.transactionEvent.create({
-            data: { transactionId, fromStatus: 'PROVIDER_SUCCESS', toStatus: 'COMPLETED', triggeredBy: 'system' },
-          }),
-          this.prisma.transaction.update({
-            where: { id: transactionId },
-            data: {
-              status: 'COMPLETED',
-              providerReference: result.providerReference,
-              metadata: { providerResponse: result.rawResponse } as unknown as import('@prisma/client').Prisma.InputJsonValue,
-            },
-          }),
-        ]);
-
-        await this.notifications.createNotification(userId, {
-          title: 'Purchase Successful ✅',
-          body: `Your ${dto.serviceType} purchase of ₦${dto.amountKobo / 100} was successful.`,
-          type: 'success',
-        });
-
-        this.events.emit('transaction.status.updated', { userId, transactionId, status: 'COMPLETED' });
-        this.logger.log(`Purchase COMPLETED: transactionId=${transactionId}`);
+        await this.settlement.complete(
+          transactionId,
+          result.providerReference,
+          result.rawResponse,
+        );
+      } else if (result.status === 'pending') {
+        // Outcome unknown — hand to the reconciler. Never refund a pending order.
+        this.logger.warn(
+          `Purchase still pending at provider: transactionId=${transactionId} message=${result.message ?? 'none'}`,
+        );
+        await this.settlement.markReconciling(
+          transactionId,
+          result.message ?? 'Provider returned pending',
+          result.providerReference,
+        );
       } else {
-        // Provider failure — refund
-        await this.handleFailure(transactionId, userId, dto.amountKobo, idempotencyKey, result.message ?? 'Provider declined');
+        // Provider rejected — refund immediately
+        await this.settlement.refund(
+          transactionId,
+          result.message ?? 'Provider declined',
+          result.rawResponse,
+        );
       }
     } catch (error: unknown) {
-      const isTimeout = error instanceof Error && error.message === 'PROVIDER_TIMEOUT';
-
-      if (isTimeout) {
+      if (error instanceof Error && error.message === 'PROVIDER_TIMEOUT') {
         this.logger.warn(`Purchase TIMEOUT: transactionId=${transactionId}`);
-        await this.appendEvent(transactionId, 'PROVIDER_PENDING', 'TIMEOUT', 'system', { reason: 'Provider timeout after 30s' });
-        await this.appendEvent(transactionId, 'TIMEOUT', 'RECONCILING', 'system');
-        await this.prisma.transaction.update({
-          where: { id: transactionId },
-          data: { status: 'RECONCILING' },
-        });
-        this.events.emit('transaction.status.updated', { userId, transactionId, status: 'RECONCILING' });
+        await this.settlement.markReconciling(transactionId, 'Provider timeout after 30s');
       } else {
         const errMsg = error instanceof Error ? error.message : 'Unknown error';
         this.logger.error(`Purchase ERROR: transactionId=${transactionId} error=${errMsg}`);
-        await this.handleFailure(transactionId, userId, dto.amountKobo, idempotencyKey, errMsg);
+        // A thrown error means the order was not sent/confirmed — refund.
+        await this.settlement.refund(transactionId, errMsg);
       }
     }
-  }
-
-  private async handleFailure(
-    transactionId: string,
-    userId: string,
-    amountKobo: number,
-    idempotencyKey: string,
-    reason: string,
-  ): Promise<void> {
-    await this.appendEvent(transactionId, 'PROVIDER_PENDING', 'PROVIDER_FAILED', 'system', { reason });
-    await this.prisma.transaction.update({
-      where: { id: transactionId },
-      data: { status: 'PROVIDER_FAILED' },
-    });
-
-    // Refund — credit wallet back
-    const refundKey = `refund_${idempotencyKey}`;
-    try {
-      await this.wallets.creditWallet(userId, amountKobo, refundKey, 'refund', transactionId);
-      await this.appendEvent(transactionId, 'PROVIDER_FAILED', 'REFUNDED', 'system');
-      await this.prisma.transaction.update({
-        where: { id: transactionId },
-        data: { status: 'REFUNDED' },
-      });
-
-      await this.notifications.createNotification(userId, {
-        title: 'Purchase Failed — Refunded',
-        body: `Your ${amountKobo / 100} ₦ purchase failed. The amount has been refunded to your wallet.`,
-        type: 'warning',
-      });
-
-      this.events.emit('transaction.status.updated', { userId, transactionId, status: 'REFUNDED' });
-    } catch (refundError: unknown) {
-      const msg = refundError instanceof Error ? refundError.message : 'Unknown';
-      this.logger.error(`REFUND FAILED transactionId=${transactionId}: ${msg}`);
-      // Manual review required — leave in PROVIDER_FAILED state
-    }
-  }
-
-  private async appendEvent(
-    transactionId: string,
-    fromStatus: string,
-    toStatus: string,
-    triggeredBy: string,
-    metadata?: Record<string, unknown>,
-  ): Promise<void> {
-    await this.prisma.transactionEvent.create({
-      data: {
-        transactionId,
-        fromStatus: fromStatus as 'INITIATED',
-        toStatus: toStatus as 'INITIATED',
-        triggeredBy,
-        ...(metadata ? { metadata: metadata as unknown as import('@prisma/client').Prisma.InputJsonValue } : {}),
-      },
-    });
   }
 }

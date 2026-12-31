@@ -210,13 +210,92 @@ export class MySubWalletAdapter implements ProviderAdapter {
         rawResponse: body,
       };
     } catch (err) {
-      this.logger.error('MySubWallet purchaseData error', err);
+      return this.fromPurchaseError(err, idempotencyKey, 'purchaseData');
+    }
+  }
+
+  /**
+   * Requery a purchase by the request-id we sent. Read-only; never re-charges.
+   * Documented at https://docs.mysubwallet.ng/reference/requery
+   */
+  async requery(reference: string): Promise<ProviderPurchaseResult> {
+    try {
+      const res = await this.client.get<{
+        status?: string;
+        message?: string;
+        data?: {
+          'request-id'?: string;
+          transaction_status?: string;
+          message?: string;
+        };
+      }>(`/api/requery/${encodeURIComponent(reference)}`);
+
+      const body = res.data ?? {};
+      if (body.status === 'fail' || body.status === 'error') {
+        return {
+          providerReference: reference,
+          status: 'failed',
+          message: body.message ?? 'Transaction not found on provider',
+          rawResponse: body,
+        };
+      }
+
+      const data = body.data ?? {};
+      return {
+        providerReference: data['request-id'] ?? reference,
+        status: this.mapStatus(data.transaction_status ?? body.status),
+        message: data.message ?? body.message,
+        rawResponse: body,
+      };
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 404) {
+        return {
+          providerReference: reference,
+          status: 'failed',
+          message: 'Transaction not found on provider',
+          rawResponse: err.response.data,
+        };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * A provider HTTP error means the order was rejected (failed).
+   * A timeout or network error leaves the outcome unknown — report 'pending'
+   * so the reconciler requeries instead of refunding a possibly delivered order.
+   */
+  private fromPurchaseError(
+    err: unknown,
+    idempotencyKey: string,
+    action: string,
+  ): ProviderPurchaseResult {
+    if (axios.isAxiosError(err)) {
+      if (err.response) {
+        const providerMessage = (err.response.data as { message?: string } | undefined)?.message;
+        this.logger.error(
+          `MySubWallet ${action} failed (${err.response.status}): ${providerMessage ?? err.message}`,
+        );
+        return {
+          providerReference: idempotencyKey,
+          status: 'failed',
+          message: providerMessage ?? 'Provider request failed',
+          rawResponse: err.response.data,
+        };
+      }
+      this.logger.warn(`MySubWallet ${action} network error: ${err.message}`);
       return {
         providerReference: idempotencyKey,
-        status: 'failed',
-        message: 'Provider request failed',
+        status: 'pending',
+        message: 'Provider did not respond in time; status will be checked',
       };
     }
+    this.logger.error(`MySubWallet ${action} error`, err);
+    return {
+      providerReference: idempotencyKey,
+      status: 'failed',
+      message: 'Provider request failed',
+    };
   }
 
   private async purchaseAirtime(
@@ -256,12 +335,7 @@ export class MySubWalletAdapter implements ProviderAdapter {
         rawResponse: res.data,
       };
     } catch (err) {
-      this.logger.error('MySubWallet purchaseAirtime error', err);
-      return {
-        providerReference: idempotencyKey,
-        status: 'failed',
-        message: 'Provider request failed',
-      };
+      return this.fromPurchaseError(err, idempotencyKey, 'purchaseAirtime');
     }
   }
 
@@ -305,12 +379,7 @@ export class MySubWalletAdapter implements ProviderAdapter {
         rawResponse: res.data,
       };
     } catch (err) {
-      this.logger.error('MySubWallet purchaseElectricity error', err);
-      return {
-        providerReference: idempotencyKey,
-        status: 'failed',
-        message: 'Provider request failed',
-      };
+      return this.fromPurchaseError(err, idempotencyKey, 'purchaseElectricity');
     }
   }
 
@@ -366,8 +435,9 @@ export class MySubWalletAdapter implements ProviderAdapter {
   }
 
   private mapStatus(status?: string): 'pending' | 'success' | 'failed' {
-    if (status === 'success') return 'success';
-    if (status === 'process' || status === 'pending') return 'pending';
+    const value = (status ?? '').toLowerCase();
+    if (value === 'success' || value === 'successful') return 'success';
+    if (value === 'process' || value === 'pending' || value === 'processing') return 'pending';
     return 'failed';
   }
 

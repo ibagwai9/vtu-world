@@ -6,6 +6,8 @@ import { WalletsModule } from '../wallets/wallets.module';
 import { ProvidersModule } from '../providers/providers.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PurchaseProcessor } from '../../queues/purchase.processor';
+import { TransactionSettlementService } from './transaction-settlement.service';
+import { TransactionReconcilerService } from './transaction-reconciler.service';
 
 @Module({
   imports: [
@@ -15,7 +17,12 @@ import { PurchaseProcessor } from '../../queues/purchase.processor';
     BullModule.registerQueue({ name: 'purchases' }),
   ],
   controllers: [PurchasesController],
-  providers: [PurchasesService, PurchaseProcessor],
-  exports: [PurchasesService],
+  providers: [
+    PurchasesService,
+    PurchaseProcessor,
+    TransactionSettlementService,
+    TransactionReconcilerService,
+  ],
+  exports: [PurchasesService, TransactionSettlementService],
 })
 export class PurchasesModule {}

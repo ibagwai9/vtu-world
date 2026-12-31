@@ -16,6 +16,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Public } from '../../common/decorators/public.decorator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ProviderRouterService } from '../providers/provider-router.service';
+import { TransactionSettlementService } from '../purchases/transaction-settlement.service';
 import type { Request } from 'express';
 
 @ApiTags('webhooks')
@@ -26,6 +27,7 @@ export class WebhooksController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly providerRouter: ProviderRouterService,
+    private readonly settlement: TransactionSettlementService,
   ) {}
 
   /** Termii SMS delivery reports. Verified with X-Termii-Signature (HMAC SHA512). */
@@ -114,29 +116,36 @@ export class WebhooksController {
       const result = await adapter.handleWebhook(JSON.parse(rawBody.toString()) as unknown);
 
       if (result.providerReference) {
-        // Find the transaction by provider reference and update its status
+        // The provider reference is usually our own request-id (idempotency key),
+        // which is not stored on the transaction until it completes — match both.
         const txn = await this.prisma.transaction.findFirst({
-          where: { providerReference: result.providerReference },
+          where: {
+            OR: [
+              { providerReference: result.providerReference },
+              { idempotencyKey: result.providerReference },
+            ],
+          },
+          select: { id: true, status: true },
         });
 
-        if (txn && txn.status === 'RECONCILING') {
-          const newStatus = result.status === 'success' ? 'COMPLETED' : 'PROVIDER_FAILED';
-          await this.prisma.$transaction([
-            this.prisma.transactionEvent.create({
-              data: {
-                transactionId: txn.id,
-                fromStatus: 'RECONCILING',
-                toStatus: newStatus,
-                triggeredBy: 'webhook',
-                metadata: { providerReference: result.providerReference },
-              },
-            }),
-            this.prisma.transaction.update({
-              where: { id: txn.id },
-              data: { status: newStatus, providerReference: result.providerReference },
-            }),
-          ]);
-          this.logger.log(`Webhook resolved transaction ${txn.id} → ${newStatus}`);
+        if (
+          txn &&
+          ['WALLET_DEBITED', 'PROVIDER_PENDING', 'RECONCILING', 'TIMEOUT'].includes(txn.status)
+        ) {
+          if (result.status === 'success') {
+            await this.settlement.complete(
+              txn.id,
+              result.providerReference,
+              result.message ? { message: result.message } : undefined,
+            );
+            this.logger.log(`Webhook resolved transaction ${txn.id} → COMPLETED`);
+          } else if (result.status === 'failed') {
+            await this.settlement.refund(
+              txn.id,
+              result.message ?? 'Provider reported failure',
+            );
+            this.logger.log(`Webhook resolved transaction ${txn.id} → REFUNDED`);
+          }
         }
       }
     } catch (error) {

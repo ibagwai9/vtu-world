@@ -24,6 +24,19 @@ export interface PendingTransaction {
   createdAt: string;
 }
 
+/** Statuses shown as Processing — poll quickly so the page settles itself. */
+const IN_PROGRESS_STATUSES: TransactionStatus[] = [
+  'INITIATED',
+  'WALLET_DEBITED',
+  'PROVIDER_PENDING',
+  'RECONCILING',
+  'TIMEOUT',
+];
+
+export function isTransactionInProgress(status?: TransactionStatus): boolean {
+  return !!status && IN_PROGRESS_STATUSES.includes(status);
+}
+
 // ── Query keys ────────────────────────────────────────────────────────────────
 
 export const txKeys = {
@@ -89,6 +102,12 @@ export function useTransactions(filter?: { serviceType?: ServiceType }) {
       lastPage.hasMore ? lastPage.nextCursor : undefined,
     enabled: isAuthenticated,
     staleTime: 30_000,
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) =>
+        page.items.some((tx) => isTransactionInProgress(tx.status)),
+      )
+        ? 10_000
+        : false,
   });
 }
 
@@ -106,5 +125,7 @@ export function useTransaction(id: string) {
     },
     enabled: !!id,
     staleTime: 60_000,
+    refetchInterval: (query) =>
+      isTransactionInProgress(query.state.data?.status) ? 5_000 : false,
   });
 }
