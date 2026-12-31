@@ -10,6 +10,7 @@ import { VtpassAdapter } from './adapters/vtpass.adapter';
 import { BaxiAdapter } from './adapters/baxi.adapter';
 import { AdexDataPlugAdapter } from './adapters/adex-dataplug.adapter';
 import { MySubWalletAdapter } from './adapters/mysubwallet.adapter';
+import { SmePlugAdapter } from './adapters/smeplug.adapter';
 
 /**
  * ProviderRouterService
@@ -38,12 +39,14 @@ export class ProviderRouterService {
     private readonly baxi: BaxiAdapter,
     private readonly adexDataPlug: AdexDataPlugAdapter,
     private readonly mySubWallet: MySubWalletAdapter,
+    private readonly smePlug: SmePlugAdapter,
   ) {
     this.adapters = {
       vtpass: vtpass,
       baxi: baxi,
       adex_dataplug: adexDataPlug,
       mysubwallet: mySubWallet,
+      smeplug: smePlug,
     };
   }
 
@@ -52,6 +55,19 @@ export class ProviderRouterService {
    * Throws ServiceUnavailableException if no active provider is configured.
    */
   async getAdapter(service: ServiceType, network?: string): Promise<ProviderAdapter> {
+    // Env-only data provider switch: DATA_PROVIDER=smeplug overrides the
+    // database routing for DATA. Leave it unset to use the admin setting.
+    if (service === 'data') {
+      const envKey = process.env.DATA_PROVIDER?.trim().toLowerCase();
+      if (envKey) {
+        const envAdapter = this.adapters[envKey];
+        if (envAdapter) return envAdapter;
+        this.logger.warn(
+          `DATA_PROVIDER='${envKey}' is not a registered adapter; using database routing`,
+        );
+      }
+    }
+
     // Try exact match (service + network) first, then fall back to service-only
     const config =
       (network

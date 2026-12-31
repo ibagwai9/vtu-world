@@ -29,29 +29,41 @@ export class DataController {
   @Get('plans')
   @ApiQuery({ name: 'network', required: false })
   async listPlans(@Query('network') network?: string) {
-    const config = await this.prisma.serviceProviderConfig.findFirst({
-      where: {
-        serviceType: 'DATA',
-        isActive: true,
-        ...(network
-          ? {
-              OR: [
-                { network: { equals: network, mode: 'insensitive' } },
-                { network: null },
-              ],
-            }
-          : {}),
-      },
-      orderBy: { network: 'desc' },
-    });
+    // Follow the same data provider as purchases: DATA_PROVIDER env switch
+    // first, then the admin service-provider config.
+    let activeProviderId: string | null = null;
+    const envKey = process.env.DATA_PROVIDER?.trim().toLowerCase();
+    if (envKey) {
+      const envProvider = await this.prisma.provider.findFirst({
+        where: { adapterKey: envKey, isActive: true },
+        select: { id: true },
+      });
+      activeProviderId = envProvider?.id ?? null;
+    }
+    if (!activeProviderId) {
+      const config = await this.prisma.serviceProviderConfig.findFirst({
+        where: {
+          serviceType: 'DATA',
+          isActive: true,
+          ...(network
+            ? {
+                OR: [
+                  { network: { equals: network, mode: 'insensitive' } },
+                  { network: null },
+                ],
+              }
+            : {}),
+        },
+        orderBy: { network: 'desc' },
+      });
+      activeProviderId = config?.activeProviderId ?? null;
+    }
 
     const products = await this.prisma.product.findMany({
       where: {
         serviceType: 'DATA',
         isActive: true,
-        ...(config?.activeProviderId
-          ? { providerId: config.activeProviderId }
-          : {}),
+        ...(activeProviderId ? { providerId: activeProviderId } : {}),
         ...(network
           ? { network: { equals: network, mode: 'insensitive' } }
           : {}),
